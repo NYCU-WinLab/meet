@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { defineAction, type Actor } from "@/lib/actions/define"
@@ -68,6 +68,7 @@ export const createGuestLink = defineAction({
   }),
   run: async (actor, input) => {
     const me = await requireMember(actor)
+    await pruneGuestJoins()
     const title = await roomTitle(input.name)
     if (title === null) throw new Error("沒有這個會議室")
     const secret = Buffer.from(
@@ -88,6 +89,29 @@ export const createGuestLink = defineAction({
   },
 })
 
+/** Days the names guests typed are kept after their link stops working
+ * (expired or revoked, whichever came first). */
+export const GUEST_JOINS_KEEP_DAYS = 90
+
+/** Deletes the names typed through links that stopped working more than
+ * GUEST_JOINS_KEEP_DAYS ago. The link rows stay, so a member still sees
+ * which links they made. Run where links are made and listed, so names
+ * leave before anyone reads the list. */
+export async function pruneGuestJoins() {
+  const cutoff = new Date(Date.now() - GUEST_JOINS_KEEP_DAYS * 24 * 3600 * 1000)
+  await db.delete(guestJoin).where(
+    inArray(
+      guestJoin.linkId,
+      db
+        .select({ id: guestLink.id })
+        .from(guestLink)
+        .where(
+          sql`least(${guestLink.expiresAt}, coalesce(${guestLink.revokedAt}, ${guestLink.expiresAt})) < ${cutoff}`
+        )
+    )
+  )
+}
+
 /** How many links the list shows, newest first. */
 const LIST_MAX = 200
 
@@ -95,11 +119,12 @@ export const listGuestLinks = defineAction({
   name: "list_guest_links",
   title: "訪客連結列表",
   description:
-    "Guest links, newest first (up to 200), including expired and revoked ones: id, room, title (the meeting's), label (who it is for), madeBy (the member's name), createdAt, expiresAt, revokedAt, active, and guests (each name typed on the way in, with joinedAt; up to 50 per link, the same name within 10 minutes once). Admins see every member's links; anyone else sees their own. admin says which. The links themselves cannot be shown again; make a new one if it is lost.",
+    "Guest links, newest first (up to 200), including expired and revoked ones: id, room, title (the meeting's), label (who it is for), madeBy (the member's name), createdAt, expiresAt, revokedAt, active, and guests (each name typed on the way in, with joinedAt; up to 50 per link, the same name within 10 minutes once; names are deleted 90 days after the link expires or is revoked). Admins see every member's links; anyone else sees their own. admin says which. The links themselves cannot be shown again; make a new one if it is lost.",
   kind: "query",
   input: z.object({ name: roomName.optional() }),
   run: async (actor, input) => {
     const me = await requireMember(actor)
+    await pruneGuestJoins()
     const rows = await db
       .select({
         id: guestLink.id,
