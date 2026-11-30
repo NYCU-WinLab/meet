@@ -292,7 +292,7 @@ export function memberSpans(rows: PresenceRow[]) {
   const raw = new Map<string, [number, number][]>()
   const open = new Map<
     string,
-    { room: string; roomSid: string | null; from: number }
+    { room: string; roomSid: string | null; from: number; first: number }
   >()
   const add = (room: string, from: number, to: number) =>
     raw.set(room, [...(raw.get(room) ?? []), [from, to]])
@@ -315,7 +315,13 @@ export function memberSpans(rows: PresenceRow[]) {
       // A second join on the same device before its leave: the first one's
       // end was lost.
       if (held) add(row.room, held.from, held.from)
-      open.set(key, { room: row.room, roomSid: row.roomSid, from: at })
+      // The old leave may still arrive for it, so keep where it started.
+      open.set(key, {
+        room: row.room,
+        roomSid: row.roomSid,
+        from: at,
+        first: held ? held.first : at,
+      })
     } else {
       // A leave also says how long they stayed, so a lost join still counts.
       // The join row is stamped when its webhook arrived, which can be a few
@@ -323,7 +329,7 @@ export function memberSpans(rows: PresenceRow[]) {
       // never more than JOIN_SLACK_MS before the join.
       const lengthFrom = at - (row.seconds ?? 0) * 1000
       const from = held
-        ? Math.min(held.from, Math.max(lengthFrom, held.from - JOIN_SLACK_MS))
+        ? Math.min(held.from, Math.max(lengthFrom, held.first - JOIN_SLACK_MS))
         : lengthFrom
       add(row.room, from, at)
       // Without a sid, two devices interleave on one key; the leave's own
