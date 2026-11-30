@@ -83,4 +83,13 @@ describe("memberSpans", () => {
     ])
     expect(spans.get("r")).toEqual([[T - 120_000, T]])
   })
+
+  test("an old leave after a new join keeps the old join's start", () => {
+    const spans = memberSpans([
+      row("participant_joined", 1000, { participantSid: "PA" }),
+      row("participant_joined", 5000, { participantSid: "PA" }),
+      row("participant_left", 6000, { participantSid: "PA", seconds: 5 }),
+    ])
+    expect(spans.get("r")).toEqual([[1000, 6000]])
+  })
 })
