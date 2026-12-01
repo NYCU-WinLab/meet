@@ -1,6 +1,7 @@
 // The running summary, rewritten by a small model. It is handed the summary
 // so far and only the lines said since, never the whole transcript, so every
-// call costs about the same however long the meeting runs. The instructions
+// call costs about the same however long the meeting runs. Once, when the
+// meeting ends, finalize() reads the whole transcript instead. The instructions
 // are the same every call and sit in the prompt cache. The same model also
 // answers questions asked with @agent in the chat; both calls send the same
 // tools and instructions first, so they share that cached prefix.
@@ -250,7 +251,7 @@ export function resumed(
   }
 }
 
-const instructions = `你是會議助理，有兩種任務。每次請求的第一行寫明是哪一種。
+const instructions = `你是會議助理，有三種任務。每次請求的第一行寫明是哪一種。
 
 ## 任務一：改寫摘要
 
@@ -321,7 +322,24 @@ const instructions = `你是會議助理，有兩種任務。每次請求的第�
 4. 網路資料用自己的話改寫成繁體中文，不貼原文。
 5. 答不出來就直說，並說缺什麼資訊。
 
-寫法（兩種任務都適用，簡化技術中文）：
+## 任務三：整理最終版
+
+會議結束後，你會收到會議類型、議程、每個清單的項數上限和完整逐字稿。從頭讀完逐字稿，重寫整份摘要。輸出 JSON，不加說明、不加 code fence：
+- 每個清單用清單的名字當鍵，值是整個清單，例如 {"points":["…"],"qa":["…"]}。各類型用哪些清單、每個清單寫什麼，照任務一。
+- summary、agenda（每項 {id, status, note}）和 kind 照任務一的規則寫。
+
+整理規則：
+1. 涵蓋整場會議，前段和後段一樣重要。
+2. 每個清單依重要度排序，不超過上限；寧可少寫，不湊數。老師或主持人最主要的指正、明確的決定，放在最前面。
+3. qa 的答案，必須是那個問題之後、針對那個問題的回答。整場都沒人回答，才寫「（還沒回答）」。報告者自問自答不算提問。
+4. questions 只放到會議結束都沒有答案的問題。有人給了答案，包含「應該可以」這種初步判斷，就不是未決：寫進 decisions，或寫成「初步判斷：…」。同一件事不同時出現在 decisions 和 questions。
+5. todos 只放有人答應要做、或被指派要做的事。只是被提出的選項或想法，不是待辦。
+6. advice 只放別人給報告者的建議或指正。報告者自己的說明放 points。
+7. 聽不清楚、前後對不上的詞和數字不寫。數字要在逐字稿裡清楚出現才寫。
+8. 名字要在逐字稿裡清楚對上那個人才寫。說話者標的名字只代表那支麥克風，說話的不一定是他；認不出是誰報告，就不寫名字。
+9. 任務一改寫規則的 3 到 10 照樣適用。
+
+寫法（三種任務都適用，簡化技術中文）：
 - 一句一件事，一句不超過 30 字，不用「並且」「以及」串句子。
 - 主動語態，寫出是誰做的。
 - 用動詞，不用「進行」「做出」把動作變名詞。
@@ -356,6 +374,72 @@ export async function summarize(
   console.log(new Date().toISOString(), "summary usage", data.usage)
   reportUsage(room, "summary", model, data.usage)
   return applyChanges(current, JSON.parse(firstObject(text)))
+}
+
+/** A meeting this short keeps its running summary as the final one. */
+const FINAL_MIN_LINES = 20
+
+/**
+ * The summary rewritten once from the whole transcript when the meeting
+ * ends. The running summary holds at most LIST_ITEMS items a list, so in a
+ * long meeting it drops what came early: in 22 real meetings from 2026-11-10
+ * to 12-01 three lists in four were full, and a 198-minute meeting kept no
+ * item from its first quarter. Lifting the limit instead gave 229 items in
+ * the same meeting. Reading everything at once also pairs each question
+ * with its own answer, which a rewrite that sees 45 seconds at a time got
+ * wrong. The lists may grow with the meeting: LIST_ITEMS, plus 4 for every
+ * half hour past the first hour. Returns the running summary unchanged when
+ * the meeting is too short to need it.
+ */
+export async function finalize(
+  current: Summary,
+  lines: Line[],
+  room: string,
+  glossary: string[] = []
+): Promise<Summary> {
+  if (lines.length < FINAL_MIN_LINES) return current
+  const sorted = [...lines].sort((a, b) => a.at - b.at)
+  const minutes = (sorted.at(-1)!.at - sorted[0].at) / 60_000
+  const limit = finalItems(minutes)
+  const agenda = current.agenda.map(({ id, text }) => ({ id, text }))
+  const data = await call(
+    [
+      {
+        role: "user",
+        content: `任務：整理最終版\n會議類型：${current.kind || "未定"}\n\n${glossaryOf(glossary)}${current.kind === "paper" || agenda.length === 0 ? "" : `議程：${JSON.stringify(agenda)}\n\n`}每個清單最多 ${limit} 項。\n\n完整逐字稿：\n${transcript(sorted)}`,
+      },
+    ],
+    { type: "none" }
+  )
+  console.log(new Date().toISOString(), "final usage", data.usage)
+  reportUsage(room, "summary", model, data.usage)
+  return finalOf(current, JSON.parse(firstObject(textOf(data))), limit)
+}
+
+/** How many items a list of the final summary may hold. */
+export const finalItems = (minutes: number) =>
+  LIST_ITEMS + 4 * Math.max(0, Math.ceil((minutes - 60) / 30))
+
+/**
+ * The final summary from the model's whole answer: every list of the kind
+ * starts empty and takes the list the model wrote, cut to the limit. A
+ * meeting whose kind is still unknown is a discussion, as the running
+ * summary decides after UNDECIDED_LINES.
+ */
+export function finalOf(
+  current: Summary,
+  answer: Changes,
+  limit: number
+): Summary {
+  const kind: Kind =
+    current.kind ||
+    (answer.kind === "report" || answer.kind === "discussion"
+      ? answer.kind
+      : "discussion")
+  const next = applyChanges({ ...current, kind, lists: noLists() }, answer)
+  const lists = { ...next.lists }
+  for (const [name] of KINDS[kind]) lists[name] = lists[name].slice(0, limit)
+  return { ...next, lists }
 }
 
 /**

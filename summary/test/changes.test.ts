@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import {
   applyChanges,
+  finalItems,
+  finalOf,
   firstObject,
   initial,
   kindOf,
@@ -205,5 +207,42 @@ describe("kinds", () => {
       "未決問題",
     ])
     expect(shown(initial([])).sections).toEqual([])
+  })
+})
+
+describe("final summary", () => {
+  test("lists grow by 4 for every half hour past the first hour", () => {
+    expect(finalItems(20)).toBe(8)
+    expect(finalItems(60)).toBe(8)
+    expect(finalItems(75)).toBe(12)
+    expect(finalItems(125)).toBe(20)
+  })
+
+  test("the model's lists replace the running ones, cut to the limit", () => {
+    const next = finalOf(
+      state,
+      { decisions: ["甲", "乙", "丙"], questions: [], todos: ["丁"] },
+      2
+    )
+    expect(next.lists.decisions).toEqual(["甲", "乙"])
+    expect(next.lists.questions).toEqual([])
+    expect(next.lists.todos).toEqual(["丁"])
+    expect(next.summary).toBe(state.summary)
+  })
+
+  test("a list the model leaves out is empty, not the running one", () => {
+    expect(finalOf(state, { decisions: ["甲"] }, 8).lists.questions).toEqual([])
+  })
+
+  test("a meeting still undecided becomes a discussion with its lists", () => {
+    const next = finalOf(initial([]), { decisions: ["甲"] }, 8)
+    expect(next.kind).toBe("discussion")
+    expect(next.lists.decisions).toEqual(["甲"])
+  })
+
+  test("the model may name report for an undecided meeting", () => {
+    const next = finalOf(initial([]), { kind: "report", points: ["甲"] }, 8)
+    expect(next.kind).toBe("report")
+    expect(next.lists.points).toEqual(["甲"])
   })
 })
