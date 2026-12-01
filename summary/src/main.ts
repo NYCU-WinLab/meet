@@ -124,6 +124,8 @@ async function poll() {
   }
   const live = new Set(list.map((room) => room.name))
   for (const room of list) {
+    // A private Stanny call (portal /stanny) is not a meeting.
+    if (room.name.startsWith("stanny-")) continue
     if (room.numParticipants === 0 || joined.has(room.name)) continue
     try {
       const people = await rooms.listParticipants(room.name)

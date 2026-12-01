@@ -1,6 +1,11 @@
 import { announceChange } from "@/lib/actions/changes"
 import { recordEvent } from "@/lib/actions/events"
-import { memberCount, receiveWebhook, startRecording } from "@/lib/livekit"
+import {
+  isOtherServiceRoom,
+  memberCount,
+  receiveWebhook,
+  startRecording,
+} from "@/lib/livekit"
 import { emitErrorLog } from "@/lib/otel"
 
 // The LiveKit server posts here when a room opens or closes and when
@@ -32,6 +37,7 @@ export async function POST(request: Request) {
   if (
     event.event === "participant_joined" &&
     event.room &&
+    !isOtherServiceRoom(event.room.name) &&
     !event.participant?.kind
   ) {
     const room = event.room

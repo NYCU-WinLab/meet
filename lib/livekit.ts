@@ -177,6 +177,10 @@ export async function memberCount(name: string) {
 }
 
 /** Starts the room's recording unless one is already running. */
+/** A room another service opened on the same LiveKit server: a private
+ * Stanny call (portal /stanny). Meet never records it or joins it. */
+export const isOtherServiceRoom = (name: string) => name.startsWith("stanny-")
+
 export async function startRecording(name: string, rawMetadata: string) {
   const lk = api()
   const running = await lk.egress.listEgress({ roomName: name, active: true })
