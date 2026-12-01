@@ -21,6 +21,7 @@ import { AccessToken, RoomServiceClient } from "livekit-server-sdk"
 
 import {
   answer,
+  finalize,
   initial,
   kindOf,
   resumed,
@@ -100,6 +101,10 @@ type Meeting = {
   roomMics: RoomMics
   /** An @agent question is being answered; one at a time per room. */
   answering: boolean
+  /** Chunks sent to transcribe whose lines have not come back. */
+  pending: number
+  /** The service left; the final summary replaces the running one. */
+  closed: boolean
   timer: ReturnType<typeof setInterval>
 }
 
@@ -144,10 +149,44 @@ const isMember = (p: { kind?: number; permission?: { hidden?: boolean } }) =>
   (p.kind === 0 || p.kind === undefined) && !p.permission?.hidden
 
 function leave(meeting: Meeting) {
-  keep(meeting)
-  clearInterval(meeting.timer)
-  joined.delete(meeting.name)
+  close(meeting)
   void meeting.room.disconnect()
+}
+
+// Stops the running summary and writes the final one. Called once, when the
+// service leaves or the room ends under it.
+function close(meeting: Meeting) {
+  if (meeting.closed) return
+  meeting.closed = true
+  clearInterval(meeting.timer)
+  if (joined.get(meeting.name) === meeting) joined.delete(meeting.name)
+  // The names of the people there, read while they are still in the room.
+  void finish(meeting, glossaryOf(meeting))
+}
+
+/** How long the final summary waits for the last chunks to come back. */
+const FINISH_WAIT_MS = 60_000
+
+// Keeps the final summary: rewritten from every line, once the last
+// microphone chunks and any running rewrite are done. A failure keeps the
+// running summary as it was.
+async function finish(meeting: Meeting, glossary: string[]) {
+  const until = Date.now() + FINISH_WAIT_MS
+  while ((meeting.pending > 0 || meeting.summarizing) && Date.now() < until)
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  if (meeting.lines.length === 0) return
+  try {
+    meeting.summary = await finalize(
+      meeting.summary,
+      meeting.lines,
+      meeting.name,
+      glossary
+    )
+    log(meeting.name, "final summary", { lines: meeting.lines.length })
+  } catch (error) {
+    log(meeting.name, "final summary failed", error)
+  }
+  keep(meeting)
 }
 
 // The title and project group meet put in the room's metadata.
@@ -222,6 +261,8 @@ async function join(name: string, metadata: string) {
     summarizing: false,
     roomMics: new RoomMics(),
     answering: false,
+    pending: 0,
+    closed: false,
     timer: setInterval(() => void refresh(meeting), summaryMs),
   }
   joined.set(name, meeting)
@@ -289,10 +330,8 @@ async function join(name: string, metadata: string) {
   })
   room.on(RoomEvent.Disconnected, () => {
     log(name, "disconnected")
-    // The room ended under us: leave() did not run, so keep it here.
-    if (joined.get(name) === meeting) keep(meeting)
-    clearInterval(meeting.timer)
-    joined.delete(name)
+    // The room ended under us: leave() did not run, so close it here.
+    close(meeting)
   })
 
   try {
@@ -337,6 +376,7 @@ async function listen(
     parts = []
     bytes = 0
     startedAt = Date.now()
+    meeting.pending++
     void transcribeChunk(chunk, SAMPLE_RATE)
       .then(({ text, speakers }) => {
         if (!text) return
@@ -362,6 +402,7 @@ async function listen(
         void caption(meeting, participant.identity, said, text, at)
       })
       .catch((error) => log(meeting.name, who, "transcribe failed", error))
+      .finally(() => meeting.pending--)
   }
   const timer = setInterval(flush, chunkMs)
 
@@ -410,7 +451,12 @@ async function caption(
 // is folded in batch by batch right away, so every line reaches the summary
 // and no call grows.
 async function refresh(meeting: Meeting) {
-  if (meeting.summarizing || meeting.seen === meeting.lines.length) return
+  if (
+    meeting.closed ||
+    meeting.summarizing ||
+    meeting.seen === meeting.lines.length
+  )
+    return
   const fresh = meeting.lines
     .slice(meeting.seen, meeting.seen + batchLines)
     .sort((a, b) => a.at - b.at)
@@ -423,6 +469,8 @@ async function refresh(meeting: Meeting) {
       meeting.name,
       glossaryOf(meeting)
     )
+    // The meeting ended during the call: the final summary reads every line.
+    if (meeting.closed) return
     meeting.seen += fresh.length
     // The model names the kind when it can tell. A meeting it still cannot
     // place after UNDECIDED_LINES lines is a discussion.
