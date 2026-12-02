@@ -47,7 +47,7 @@ export function useStanny() {
       if (!result.ok) return toast.error(result.error)
       if (!here) {
         setAsked(true)
-        toast("小昱宏正在加入，叫「小昱宏」他就會回你")
+        toast("小昱宏加入中…")
       }
     } finally {
       setBusy(false)
@@ -112,6 +112,8 @@ export function StannyPanel({ panel }: { panel: StannyPanelData | null }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       {panel.title && <h2 className="font-medium">{panel.title}</h2>}
       {panel.format === "markdown" ? (
+        // components/markdown.tsx turns every image into a click-to-open
+        // link and drops raw HTML, so nothing here loads by itself.
         <Markdown>{panel.content}</Markdown>
       ) : (
         <Drawing panel={panel} />
@@ -252,7 +254,10 @@ function Drawing({ panel }: { panel: StannyPanelData }) {
         className="max-h-full max-w-full self-center"
       />
     )
-  if (failed) return <Markdown>{"```\n" + panel.content + "\n```"}</Markdown>
+  if (failed)
+    return (
+      <pre className="overflow-x-auto whitespace-pre-wrap">{panel.content}</pre>
+    )
   if (!drawn) return <p className="text-muted-foreground">畫圖中…</p>
   return (
     <div
