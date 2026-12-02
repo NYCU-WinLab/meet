@@ -33,6 +33,11 @@ import {
   recordingGaps,
   searchRecordings,
 } from "@/lib/actions/recordings"
+import {
+  dismissStannyAction,
+  inviteStannyAction,
+  stannyStatus,
+} from "@/lib/actions/stanny"
 import { memberAvatar, whoami } from "@/lib/actions/users"
 
 /** Every action, in the order MCP lists them. */
@@ -48,6 +53,9 @@ export const actions: Action[] = [
   joinRoom,
   moderateParticipant,
   endRoom,
+  inviteStannyAction,
+  dismissStannyAction,
+  stannyStatus,
   createGuestLink,
   listGuestLinks,
   revokeGuestLink,

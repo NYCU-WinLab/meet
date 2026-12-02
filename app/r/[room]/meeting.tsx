@@ -26,6 +26,7 @@ import {
 import {
   BellIcon,
   BellOffIcon,
+  BotIcon,
   CircleCheckIcon,
   HandIcon,
   CircleDashedIcon,
@@ -81,6 +82,12 @@ import {
 } from "./captions"
 import { DeviceMenu } from "./device-menu"
 import { GuestInvite } from "./guest-invite"
+import {
+  OPEN_STANNY_EVENT,
+  StannyPanel,
+  useStanny,
+  useStannyPanel,
+} from "./stanny"
 import { HostProvider, ModerationListener, TileModeration } from "./host"
 import { useLevel } from "./level"
 import type { MediaChoices } from "./lobby"
@@ -145,7 +152,11 @@ export function Meeting({
   React.useEffect(() => {
     const show = () => setOpen(true)
     window.addEventListener(OPEN_CHAT_EVENT, show)
-    return () => window.removeEventListener(OPEN_CHAT_EVENT, show)
+    window.addEventListener(OPEN_STANNY_EVENT, show)
+    return () => {
+      window.removeEventListener(OPEN_CHAT_EVENT, show)
+      window.removeEventListener(OPEN_STANNY_EVENT, show)
+    }
   }, [])
   return (
     <HostProvider value={host}>
@@ -537,6 +548,7 @@ function Controls({
   const mic = useTrackToggle({ source: Track.Source.Microphone })
   const camera = useTrackToggle({ source: Track.Source.Camera })
   const hand = useMyHand()
+  const stanny = useStanny()
   const [inviting, setInviting] = React.useState(false)
   const wasSharing = React.useRef(false)
   const screen = useTrackToggle({
@@ -625,6 +637,17 @@ function Controls({
         <ReactionPicker />
         <div className="flex items-center gap-3 max-md:hidden">
           <CaptionsControl />
+          {/* A guest has no account to ask Stanny with. */}
+          {!guest && (
+            <Control
+              label={stanny.here ? "請小昱宏離開" : "請小昱宏加入"}
+              pressed={stanny.here}
+              pending={stanny.pending}
+              onClick={() => void stanny.toggle()}
+            >
+              <BotIcon />
+            </Control>
+          )}
           {/* Raising a hand is an attribute a guest's token may not set. */}
           {!guest && (
             <Control
@@ -1263,7 +1286,7 @@ function MeetingPanel({
   )
 }
 
-type PanelTab = "summary" | "chat"
+type PanelTab = "summary" | "chat" | "stanny"
 const TAB_KEY = "meet.panel-tab."
 const SOUND_KEY = "meet.mention-sound"
 
@@ -1348,6 +1371,13 @@ function PanelTabs({
     return () => window.removeEventListener(OPEN_CHAT_EVENT, show)
   }, [pick])
   useUnreadTitle(unread)
+  const stanny = useStanny()
+  const stannyPanel = useStannyPanel()
+  React.useEffect(() => {
+    const show = () => setTab("stanny")
+    window.addEventListener(OPEN_STANNY_EVENT, show)
+    return () => window.removeEventListener(OPEN_STANNY_EVENT, show)
+  }, [])
   const current = summary?.agenda?.find((item) => item.status === "partial")
 
   return (
@@ -1359,6 +1389,9 @@ function PanelTabs({
       <div className="flex shrink-0 items-center gap-2 px-4 pt-4">
         <TabsList className="flex-1">
           <TabsTrigger value="summary">摘要</TabsTrigger>
+          {(stanny.here || stannyPanel) && (
+            <TabsTrigger value="stanny">小昱宏</TabsTrigger>
+          )}
           <TabsTrigger value="chat">
             聊天
             <CountBadge
@@ -1393,6 +1426,13 @@ function PanelTabs({
         className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
       >
         <SummaryPanel summary={summary} />
+      </TabsContent>
+      <TabsContent
+        value="stanny"
+        keepMounted
+        className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
+      >
+        <StannyPanel panel={stannyPanel} />
       </TabsContent>
       <TabsContent
         value="chat"

@@ -6,6 +6,7 @@ import {
   endRoom,
   moderateParticipant,
 } from "@/lib/actions/rooms"
+import { dismissStannyAction, inviteStannyAction } from "@/lib/actions/stanny"
 import {
   createGuestLink,
   joinAsGuest,
@@ -95,6 +96,30 @@ export async function revokeGuestLinkAction(id: string) {
   try {
     await runAction(revokeGuestLink, actor, { id })
     return { ok: true as const }
+  } catch (error) {
+    return { ok: false as const, error: errorMessage(error) }
+  }
+}
+
+export async function inviteStannyForRoom(name: string) {
+  const actor = await requireActor(`/r/${name}`)
+  try {
+    return {
+      ok: true as const,
+      ...(await runAction(inviteStannyAction, actor, { name })),
+    }
+  } catch (error) {
+    return { ok: false as const, error: errorMessage(error) }
+  }
+}
+
+export async function dismissStannyFromRoom(name: string) {
+  const actor = await requireActor(`/r/${name}`)
+  try {
+    return {
+      ok: true as const,
+      ...(await runAction(dismissStannyAction, actor, { name })),
+    }
   } catch (error) {
     return { ok: false as const, error: errorMessage(error) }
   }

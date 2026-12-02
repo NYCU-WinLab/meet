@@ -353,3 +353,48 @@
 @utility animate-float-away {
   animation: float-away 3s cubic-bezier(0, 0, 0.2, 1) both;
 }
+
+/* Stanny's diagrams draw their lines in, then their text fades up. */
+.drawing :is(path, line, polyline, polygon, rect, circle, ellipse) {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: draw 1.2s cubic-bezier(0, 0, 0.2, 1) forwards;
+}
+.drawing :is(text, foreignObject) {
+  animation: stanny-appear 600ms 600ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawing :is(path, line, polyline, polygon, rect, circle, ellipse) {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes stanny-appear {
+  from {
+    opacity: 0;
+  }
+}
+/* The page is flat: drop the filter mermaid puts on its boxes. */
+.drawing svg * {
+  filter: none !important;
+}
+/* Lines 2px like the charts, boxes a plain 1.5px outline. */
+.drawing
+  svg
+  :is(
+    .flowchart-link,
+    .edge-thickness-normal,
+    .relation,
+    .messageLine0,
+    .messageLine1
+  ) {
+  stroke-width: 2px !important;
+}
+.drawing svg .node :is(rect, polygon, circle, path) {
+  stroke-width: 1.5px !important;
+}
