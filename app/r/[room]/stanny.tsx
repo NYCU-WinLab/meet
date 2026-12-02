@@ -105,11 +105,7 @@ export function useStannyPanel() {
 
 export function StannyPanel({ panel }: { panel: StannyPanelData | null }) {
   if (!panel)
-    return (
-      <p className="p-4 text-muted-foreground">
-        叫「小昱宏」，他畫的圖和寫的字會出現在這裡。
-      </p>
-    )
+    return <p className="p-4 text-muted-foreground">叫「小昱宏」來畫圖</p>
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       {panel.title && <h2 className="font-medium">{panel.title}</h2>}
