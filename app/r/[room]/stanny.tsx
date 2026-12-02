@@ -227,7 +227,7 @@ function Drawing({ panel }: { panel: StannyPanelData }) {
         // Image and icon nodes, links and URLs make mermaid fetch while it
         // renders, before any cleaning: such a chart shows as text instead.
         if (
-          /%%\{|@\{[^}]*\b(?:img|icon)\s*:|^\s*(?:click|style|classDef|linkStyle)\s|\bhref\b|\/\//im.test(
+          /^\s*---|%%\{|@\{[^}]*\b(?:img|icon)\s*:|^\s*(?:click|style|classDef|linkStyle)\s|\bhref\b|\/\//im.test(
             src
           )
         )
