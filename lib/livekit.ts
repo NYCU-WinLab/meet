@@ -5,6 +5,7 @@
 // webhook route call it.
 import {
   AccessToken,
+  AgentDispatchClient,
   DataPacket_Kind,
   LiveKitAPI,
   TrackSource,
@@ -64,6 +65,71 @@ export type RoomSummary = {
  * summary participant that sits in every room. */
 const isMember = (p: { kind?: number; permission?: { hidden?: boolean } }) =>
   (p.kind === 0 || p.kind === undefined) && !p.permission?.hidden
+
+/** The name Stanny's agent worker registers with (the stanny repo). */
+export const STANNY_AGENT = "stanny"
+
+const dispatches = () =>
+  new AgentDispatchClient(url().replace(/^ws/, "http"), apiKey(), apiSecret())
+
+// A job's status on the server: 0 waiting, 1 running, 2 done, 3 failed.
+const JOB_WAITING = 0
+const JOB_RUNNING = 1
+
+/** Stanny dispatches to this room that are waiting for a worker or running. */
+async function stannyDispatches(room: string) {
+  const all = await dispatches()
+    .listDispatch(room)
+    .catch(() => [])
+  return all.filter((d) => {
+    if (d.agentName !== STANNY_AGENT || d.state?.deletedAt) return false
+    const jobs = d.state?.jobs ?? []
+    // A dispatch with no job yet is still waiting for a worker.
+    return (
+      jobs.length === 0 ||
+      jobs.some((job) =>
+        [JOB_WAITING, JOB_RUNNING].includes(Number(job.state?.status ?? 0))
+      )
+    )
+  })
+}
+
+/** Every identity in a room, Stanny and the services included. */
+export async function listParticipantIdentities(room: string) {
+  const list = await api()
+    .room.listParticipants(room)
+    .catch(() => [])
+  return list.map((p) => p.identity)
+}
+
+/** Whether Stanny is in the room or on its way. */
+export async function stannyHere(room: string) {
+  return (await stannyDispatches(room)).length > 0
+}
+
+/** Sends Stanny into a room as a listener who answers when named. Nothing
+ * secret goes along: in a meeting it only reads. Returns false when it is
+ * already there. */
+export async function inviteStanny(room: string, invitedBy: string) {
+  if (await stannyHere(room)) return false
+  await dispatches().createDispatch(room, STANNY_AGENT, {
+    metadata: JSON.stringify({ mode: "meeting", room, invited_by: invitedBy }),
+  })
+  return true
+}
+
+/** Takes Stanny out of a room: ends its dispatch and removes it. */
+export async function dismissStanny(room: string) {
+  const client = dispatches()
+  for (const dispatch of await stannyDispatches(room))
+    await client.deleteDispatch(dispatch.id, room).catch(() => null)
+  const rooms = api().room
+  // An agent participant (kind 4) in a meeting room is Stanny: the summary
+  // service and egress are other kinds.
+  for (const p of await rooms.listParticipants(room).catch(() => []))
+    if (p.kind === 4)
+      await rooms.removeParticipant(room, p.identity).catch(() => null)
+}
 
 /** A room's metadata as meet wrote it, with defaults for missing fields. */
 export function parseMetadata(raw: string): RoomMetadata {
