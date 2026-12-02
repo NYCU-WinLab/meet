@@ -30,7 +30,8 @@ export function useStanny() {
   // Joining takes a few seconds: the button waits for it, and gives up
   // after twenty if no worker picks the job up.
   React.useEffect(() => {
-    if (!asked || here) return
+    if (here) return void (asked && setAsked(false))
+    if (!asked) return
     const timer = setTimeout(() => {
       setAsked(false)
       toast.error("小昱宏現在沒空加入，等一下再試")
@@ -116,7 +117,7 @@ export function StannyPanel({ panel }: { panel: StannyPanelData | null }) {
         // link and drops raw HTML, so nothing here loads by itself.
         <Markdown>{panel.content}</Markdown>
       ) : (
-        <Drawing panel={panel} />
+        <Drawing key={panel.id} panel={panel} />
       )}
     </div>
   )
@@ -175,6 +176,7 @@ function Drawing({ panel }: { panel: StannyPanelData }) {
         const fg = token("--foreground")
         mermaid.initialize({
           startOnLoad: false,
+          suppressErrorRendering: true,
           securityLevel: "strict",
           // Labels as SVG text, never HTML: an HTML label can hold a
           // <video> or <audio> that loads while mermaid renders.
@@ -194,6 +196,9 @@ function Drawing({ panel }: { panel: StannyPanelData }) {
             "look",
             "flowchart",
             "htmlLabels",
+            "dompurifyConfig",
+            "altFontFamily",
+            "suppressErrorRendering",
           ],
           theme: "base",
           // Flat: no hand-drawn or "neo" light and shade.
@@ -226,8 +231,10 @@ function Drawing({ panel }: { panel: StannyPanelData }) {
           .replace(/^(\s*(?:flowchart|graph))\s+(LR|RL)\b/m, "$1 TD")
         // Image and icon nodes, links and URLs make mermaid fetch while it
         // renders, before any cleaning: such a chart shows as text instead.
+        // Anything that can name an outside resource, escape its way past a
+        // filter, or restyle the chart is refused: such a chart shows as text.
         if (
-          /^\s*---|%%\{|@\{[^}]*\b(?:img|icon)\s*:|^\s*(?:click|style|classDef|linkStyle)\s|\bhref\b|\/\//im.test(
+          /^\s*---|%%|@\{|\\|(?:^|;)\s*(?:click|style|classDef|linkStyle|href)\b|\b(?:https?|data|javascript|ftp):|\/\//im.test(
             src
           )
         )

@@ -81,13 +81,17 @@ async function stannyDispatches(room: string) {
   const all = await dispatches()
     .listDispatch(room)
     .catch(() => [])
-  return all.filter(
-    (d) =>
-      d.agentName === STANNY_AGENT &&
-      (d.state?.jobs ?? []).every((job) =>
+  return all.filter((d) => {
+    if (d.agentName !== STANNY_AGENT || d.state?.deletedAt) return false
+    const jobs = d.state?.jobs ?? []
+    // A dispatch with no job yet is still waiting for a worker.
+    return (
+      jobs.length === 0 ||
+      jobs.some((job) =>
         [JOB_WAITING, JOB_RUNNING].includes(Number(job.state?.status ?? 0))
       )
-  )
+    )
+  })
 }
 
 /** Every identity in a room, Stanny and the services included. */
@@ -123,7 +127,8 @@ export async function dismissStanny(room: string) {
   // An agent participant (kind 4) in a meeting room is Stanny: the summary
   // service and egress are other kinds.
   for (const p of await rooms.listParticipants(room).catch(() => []))
-    if (p.kind === 4) await rooms.removeParticipant(room, p.identity)
+    if (p.kind === 4)
+      await rooms.removeParticipant(room, p.identity).catch(() => null)
 }
 
 /** A room's metadata as meet wrote it, with defaults for missing fields. */

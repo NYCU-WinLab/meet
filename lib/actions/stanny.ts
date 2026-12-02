@@ -61,5 +61,8 @@ export const stannyStatus = defineAction({
   description: "Whether Stanny is in a meeting room or on its way there.",
   kind: "query",
   input: z.object({ name: roomName }),
-  run: async (_actor, input) => ({ here: await stannyHere(input.name) }),
+  run: async (_actor, input) => {
+    if (isOtherServiceRoom(input.name)) throw new Error("沒有這個會議室")
+    return { here: await stannyHere(input.name) }
+  },
 })
