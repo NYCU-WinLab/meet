@@ -30,14 +30,15 @@ export function useStanny() {
   // Joining takes a few seconds: the button waits for it, and gives up
   // after twenty if no worker picks the job up.
   React.useEffect(() => {
-    if (here) return void (asked && setAsked(false))
-    if (!asked) return
+    if (!asked || here) return
     const timer = setTimeout(() => {
       setAsked(false)
       toast.error("小昱宏現在沒空加入，等一下再試")
     }, 20000)
     return () => clearTimeout(timer)
   }, [asked, here])
+  // Once Stanny is in, the wait is over (set during render, as React advises).
+  if (here && asked) setAsked(false)
   const [busy, setBusy] = React.useState(false)
   const toggle = async () => {
     setBusy(true)
