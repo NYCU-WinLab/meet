@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { createJob } from "../src/transcribe.js"
+import { createJob, transcribeChunk } from "../src/transcribe.js"
 
 const real = globalThis.fetch
 afterEach(() => {
@@ -22,31 +22,29 @@ function script(steps: Step[]) {
 }
 const res = (status: number, headers: Record<string, string> = {}) =>
   new Response("{}", { status, headers })
+const KEY = "key-1"
 const waits: number[] = []
 const wait = async (ms: number) => void waits.push(ms)
 
 describe("createJob", () => {
-  test("sends the bearer and a random Idempotency-Key", async () => {
+  test("sends the bearer and the given Idempotency-Key", async () => {
     const seen = script([res(201)])
-    const out = await createJob(new FormData(), wait)
+    const out = await createJob(new FormData(), KEY, wait)
     expect(out.done).toBe(true)
     expect(seen.auth).toEqual(["Bearer sa_test.secret"])
-    expect(seen.keys[0]).toMatch(/^[0-9a-f-]{36}$/)
-    const again = script([res(201)])
-    await createJob(new FormData(), wait)
-    expect(again.keys[0]).not.toBe(seen.keys[0])
+    expect(seen.keys).toEqual([KEY])
   })
 
   test("reuses the key after a network error", async () => {
     const seen = script([new Error("reset"), res(201)])
-    expect((await createJob(new FormData(), wait)).done).toBe(true)
+    expect((await createJob(new FormData(), KEY, wait)).done).toBe(true)
     expect(seen.keys).toHaveLength(2)
     expect(seen.keys[0]).toBe(seen.keys[1])
   })
 
   test("reuses the key after a 5xx", async () => {
     const seen = script([res(502), res(503), res(201)])
-    expect((await createJob(new FormData(), wait)).done).toBe(true)
+    expect((await createJob(new FormData(), KEY, wait)).done).toBe(true)
     expect(new Set(seen.keys).size).toBe(1)
     expect(seen.keys).toHaveLength(3)
   })
@@ -54,14 +52,14 @@ describe("createJob", () => {
   test("reuses the key after a 409 and honours Retry-After", async () => {
     waits.length = 0
     const seen = script([res(409, { "retry-after": "1" }), res(201)])
-    expect((await createJob(new FormData(), wait)).done).toBe(true)
+    expect((await createJob(new FormData(), KEY, wait)).done).toBe(true)
     expect(seen.keys[0]).toBe(seen.keys[1])
     expect(waits).toEqual([1000])
   })
 
   test("gives up after three tries", async () => {
     const seen = script([res(500), res(500), res(500)])
-    await expect(createJob(new FormData(), wait)).rejects.toThrow(
+    await expect(createJob(new FormData(), KEY, wait)).rejects.toThrow(
       "transcribe 500"
     )
     expect(seen.keys).toHaveLength(3)
@@ -69,18 +67,86 @@ describe("createJob", () => {
 
   test("a 4xx other than 409 and 429 is not retried", async () => {
     const seen = script([res(400)])
-    await expect(createJob(new FormData(), wait)).rejects.toThrow(
+    await expect(createJob(new FormData(), KEY, wait)).rejects.toThrow(
       "transcribe 400"
     )
     expect(seen.keys).toHaveLength(1)
   })
 
-  test("429 returns to the back-off and the next call uses a new key", async () => {
-    const seen = script([res(429, { "retry-after": "7" }), res(201)])
-    const first = await createJob(new FormData(), wait)
-    expect(first).toEqual({ done: false, retryAfter: "7" })
-    expect((await createJob(new FormData(), wait)).done).toBe(true)
-    expect(seen.keys).toHaveLength(2)
-    expect(seen.keys[0]).not.toBe(seen.keys[1])
+  test("429 returns to the back-off", async () => {
+    script([res(429, { "retry-after": "7" })])
+    expect(await createJob(new FormData(), KEY, wait)).toEqual({
+      done: false,
+      retryAfter: "7",
+    })
+  })
+
+  test("a 409 without Retry-After is not retried", async () => {
+    const seen = script([res(409)])
+    await expect(createJob(new FormData(), KEY, wait)).rejects.toThrow(
+      "transcribe 409"
+    )
+    expect(seen.keys).toHaveLength(1)
+  })
+
+  test("a huge Retry-After is capped at 5 s", async () => {
+    waits.length = 0
+    script([res(503, { "retry-after": "999999999" }), res(201)])
+    await createJob(new FormData(), KEY, wait)
+    expect(waits).toEqual([5000])
+  })
+
+  test("a bad Retry-After waits 1 s", async () => {
+    waits.length = 0
+    script([
+      res(409, { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }),
+      res(201),
+    ])
+    await createJob(new FormData(), KEY, wait)
+    expect(waits).toEqual([1000])
+  })
+})
+
+describe("transcribeChunk", () => {
+  // Loud enough to pass the silence check, 2.5 s at 8 kHz.
+  const pcm = Buffer.alloc(8000 * 2 * 2.5)
+  for (let i = 0; i < pcm.byteLength / 2; i++)
+    pcm.writeInt16LE(i % 2 ? 5000 : -5000, i * 2)
+
+  function service(posts: Step[]) {
+    const keys: (string | null)[] = []
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        keys.push(new Headers(init.headers).get("idempotency-key"))
+        const step = posts.shift()!
+        if (step instanceof Error) throw step
+        return step
+      }
+      if (String(url).endsWith("transcript.txt"))
+        return new Response("[SPEAKER_00] hello")
+      return Response.json({ stage: "done" })
+    }) as typeof fetch
+    return keys
+  }
+  const created = () => Response.json({ job_id: "j1" }, { status: 201 })
+
+  test("429 then 201 uses one key", async () => {
+    const keys = service([res(429, { "retry-after": "0" }), created()])
+    const heard = await transcribeChunk(pcm, 8000)
+    expect(heard.text).toBe("hello")
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+  })
+
+  test("network error, 429, then 201 all carry the same key", async () => {
+    const keys = service([
+      new Error("reset"),
+      res(429, { "retry-after": "0" }),
+      created(),
+    ])
+    await transcribeChunk(pcm, 8000)
+    expect(keys).toHaveLength(3)
+    expect(new Set(keys).size).toBe(1)
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
   })
 })

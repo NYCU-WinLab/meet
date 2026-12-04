@@ -53,12 +53,14 @@ export async function transcribeChunk(
   )
   form.set("language", language)
   form.set("diarize", "true")
+  // One key for the chunk's whole life: every retry, 429 included, reuses it.
+  const key = crypto.randomUUID()
   // The slot is held from the POST until the transcript is read, since the
   // service counts a job as in progress until then.
   return runWithBackoff(
     limiter,
     async () => {
-      const created = await createJob(form, sleep)
+      const created = await createJob(form, key, sleep)
       if (!created.done) return created
       return { done: true, value: await finish(created.value) }
     },
@@ -68,19 +70,20 @@ export async function transcribeChunk(
 
 /** Tries of one POST that a lost response, a 5xx or a busy reservation may use up. */
 const POST_TRIES = 3
+/** The longest one chunk waits between POST tries while holding a slot. */
+const MAX_WAIT_MS = 5000
 
 /**
- * POSTs the chunk once per slot attempt. The service account needs an
- * Idempotency-Key: this attempt's random key goes with every retry of a lost
- * response, 5xx or 409 (reservation busy), so the same job comes back instead
- * of a duplicate. A 429 returns to runWithBackoff, whose next attempt calls
- * this again and so uses a new key.
+ * POSTs the chunk. The service account needs an Idempotency-Key; the chunk's
+ * one key goes with every try, so a lost response, a 5xx, a busy reservation
+ * (409 with Retry-After) or a 429 retried later returns the same job instead
+ * of a duplicate. A 429 goes back to runWithBackoff, which calls this again.
  */
 export async function createJob(
   form: FormData,
+  key: string,
   wait: (ms: number) => Promise<void>
 ): Promise<Attempt<Response>> {
-  const key = crypto.randomUUID()
   for (let tries = 1; ; tries++) {
     let created: Response | undefined
     let failure: unknown
@@ -98,16 +101,23 @@ export async function createJob(
       return { done: false, retryAfter: created.headers.get("retry-after") }
     }
     if (created?.ok) return { done: true, value: created }
+    // A 409 without Retry-After is a payload conflict: retrying cannot help.
     const retryable =
-      !created || created.status >= 500 || created.status === 409
+      !created ||
+      created.status >= 500 ||
+      (created.status === 409 && created.headers.has("retry-after"))
     if (!retryable || tries >= POST_TRIES) {
       await created?.body?.cancel()
       if (!created) throw failure
       throw new Error(`transcribe ${created.status}`)
     }
-    const retryAfter = Number(created?.headers.get("retry-after"))
+    const seconds = Number(created?.headers.get("retry-after"))
     await created?.body?.cancel()
-    await wait(retryAfter > 0 ? retryAfter * 1000 : 1000)
+    await wait(
+      seconds > 0 && Number.isFinite(seconds)
+        ? Math.min(seconds * 1000, MAX_WAIT_MS)
+        : 1000
+    )
   }
 }
 
