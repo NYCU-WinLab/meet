@@ -30,7 +30,7 @@ import {
   type AgendaState,
   type Summary,
 } from "./summarize.js"
-import { CHAT_TOPIC, sendReply } from "./chat.js"
+import { CHAT_TOPIC, keptAnswer, sendReply } from "./chat.js"
 import { RoomMics } from "./room-mic.js"
 import { transcribeChunk } from "./transcribe.js"
 import { keepSummary, keptSummary } from "./usage.js"
@@ -519,7 +519,7 @@ async function ask(meeting: Meeting, who: string, said: string) {
   meeting.answering = true
   try {
     const question = said.replace(MENTION, "").trim().slice(0, 500)
-    const { text, to } = await answer(
+    const answered = await answer(
       meeting.summary,
       meeting.lines,
       who,
@@ -532,10 +532,22 @@ async function ask(meeting: Meeting, who: string, said: string) {
           .map((p) => p.identity),
       glossaryOf(meeting)
     )
-    // An answer quoting past meetings goes only to the people it was searched for.
-    await reply(text, to)
-    meeting.lines.push({ at: Date.now(), who: "agent（聊天）", text })
-    log(meeting.name, "answered", question.length, "->", text.length, "chars")
+    // An answer quoting past meetings goes only to the people it was searched
+    // for, and its text stays out of the lines everyone's summary reads.
+    await reply(answered.text, answered.to)
+    meeting.lines.push({
+      at: Date.now(),
+      who: "agent（聊天）",
+      text: keptAnswer(answered),
+    })
+    log(
+      meeting.name,
+      "answered",
+      question.length,
+      "->",
+      answered.text.length,
+      "chars"
+    )
   } catch (error) {
     log(meeting.name, "answer failed", error)
     await reply("這題查不到，稍後再試。").catch(() => {})
