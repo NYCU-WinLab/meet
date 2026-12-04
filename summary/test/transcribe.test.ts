@@ -25,7 +25,7 @@ function script(steps: Step[]) {
   return { keys, auth }
 }
 const res = (status: number, headers: Record<string, string> = {}) =>
-  new Response("{}", { status, headers })
+  new Response(status === 201 ? '{"job_id":"j1"}' : "{}", { status, headers })
 const KEY = "key-1"
 const waits: number[] = []
 const wait = async (ms: number) => void waits.push(ms)
@@ -93,11 +93,55 @@ describe("createJob", () => {
     expect(seen.keys).toHaveLength(1)
   })
 
-  test("a huge Retry-After is capped at 5 s", async () => {
+  test("a Retry-After over 5 s goes back to the back-off", async () => {
     waits.length = 0
-    script([res(503, { "retry-after": "999999999" }), res(201)])
+    const seen = script([res(409, { "retry-after": "11" })])
+    expect(await createJob(new FormData(), KEY, wait)).toEqual({
+      done: false,
+      retryAfter: "11",
+    })
+    expect(waits).toEqual([])
+    expect(seen.keys).toHaveLength(1)
+  })
+
+  test("returns the job id from the 201 body", async () => {
+    script([res(201)])
+    expect(await createJob(new FormData(), KEY, wait)).toEqual({
+      done: true,
+      value: "j1",
+    })
+  })
+
+  test("a 201 body that fails to read is retried with the same key", async () => {
+    const broken = new Response(
+      new ReadableStream({
+        start(c) {
+          c.error(new Error("reset"))
+        },
+      }),
+      { status: 201 }
+    )
+    const seen = script([broken, res(201)])
+    expect((await createJob(new FormData(), KEY, wait)).done).toBe(true)
+    expect(seen.keys).toEqual([KEY, KEY])
+  })
+
+  test("a 201 without job_id fails without retry", async () => {
+    const seen = script([new Response("{}", { status: 201 })])
+    await expect(createJob(new FormData(), KEY, wait)).rejects.toThrow(
+      "without job_id"
+    )
+    expect(seen.keys).toHaveLength(1)
+  })
+
+  test("every POST carries an abort signal", async () => {
+    let signal: AbortSignal | null | undefined
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      signal = init?.signal
+      return res(201)
+    }) as typeof fetch
     await createJob(new FormData(), KEY, wait)
-    expect(waits).toEqual([5000])
+    expect(signal).toBeInstanceOf(AbortSignal)
   })
 
   test("a bad Retry-After waits 1 s", async () => {
@@ -133,6 +177,16 @@ describe("transcribeChunk", () => {
     return keys
   }
   const created = () => Response.json({ job_id: "j1" }, { status: 201 })
+
+  test("a failed status GET does not leak the fetch error", async () => {
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") return created()
+      throw new Error("Bearer sa_leak")
+    }) as typeof fetch
+    const err = await transcribeChunk(pcm, 8000).catch((e) => e)
+    expect(String(err)).toContain("transcribe GET failed")
+    expect(String(err)).not.toContain("sa_leak")
+  })
 
   test("429 then 201 uses one key", async () => {
     const keys = service([res(429, { "retry-after": "0" }), created()])
