@@ -3,9 +3,10 @@
 // before it leaves, so an open microphone with nobody talking costs nothing.
 // Each chunk is diarized: the speaker count tells a microphone that several
 // people in one room share from a microphone one member uses alone.
-import { Limiter, runWithBackoff } from "./limiter.js"
+import { Limiter, runWithBackoff, type Attempt } from "./limiter.js"
 
 const base = process.env.TRANSCRIBE_URL ?? "https://transcribe.winlab.tw"
+// A Transcribe service-account credential (`sa_<id>.<secret>`).
 const token = process.env.TRANSCRIBE_TOKEN ?? ""
 // Whisper guesses Japanese for Mandarin lectures when left to detect.
 const language = process.env.SUMMARY_LANGUAGE ?? "zh"
@@ -38,7 +39,10 @@ export async function transcribeChunk(
   pcm: Buffer,
   sampleRate: number
 ): Promise<Heard> {
-  if (!token) throw new Error("TRANSCRIBE_TOKEN is not set")
+  if (!token)
+    throw new Error(
+      "TRANSCRIBE_TOKEN (a Transcribe service-account credential) is not set"
+    )
   if (pcm.byteLength < (sampleRate * 2 * minMs) / 1000) return nothing
   if (rms(pcm) < quiet) return nothing
   const form = new FormData()
@@ -54,20 +58,57 @@ export async function transcribeChunk(
   return runWithBackoff(
     limiter,
     async () => {
-      const created = await fetch(`${base}/api/jobs`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-        body: form,
-      })
-      if (created.status === 429) {
-        await created.body?.cancel()
-        return { done: false, retryAfter: created.headers.get("retry-after") }
-      }
-      if (!created.ok) throw new Error(`transcribe ${created.status}`)
-      return { done: true, value: await finish(created) }
+      const created = await createJob(form, sleep)
+      if (!created.done) return created
+      return { done: true, value: await finish(created.value) }
     },
     { sleep, log: stamp }
   )
+}
+
+/** Tries of one POST that a lost response, a 5xx or a busy reservation may use up. */
+const POST_TRIES = 3
+
+/**
+ * POSTs the chunk once per slot attempt. The service account needs an
+ * Idempotency-Key: this attempt's random key goes with every retry of a lost
+ * response, 5xx or 409 (reservation busy), so the same job comes back instead
+ * of a duplicate. A 429 returns to runWithBackoff, whose next attempt calls
+ * this again and so uses a new key.
+ */
+export async function createJob(
+  form: FormData,
+  wait: (ms: number) => Promise<void>
+): Promise<Attempt<Response>> {
+  const key = crypto.randomUUID()
+  for (let tries = 1; ; tries++) {
+    let created: Response | undefined
+    let failure: unknown
+    try {
+      created = await fetch(`${base}/api/jobs`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "idempotency-key": key },
+        body: form,
+      })
+    } catch (e) {
+      failure = e
+    }
+    if (created?.status === 429) {
+      await created.body?.cancel()
+      return { done: false, retryAfter: created.headers.get("retry-after") }
+    }
+    if (created?.ok) return { done: true, value: created }
+    const retryable =
+      !created || created.status >= 500 || created.status === 409
+    if (!retryable || tries >= POST_TRIES) {
+      await created?.body?.cancel()
+      if (!created) throw failure
+      throw new Error(`transcribe ${created.status}`)
+    }
+    const retryAfter = Number(created?.headers.get("retry-after"))
+    await created?.body?.cancel()
+    await wait(retryAfter > 0 ? retryAfter * 1000 : 1000)
+  }
 }
 
 async function finish(created: Response): Promise<Heard> {
