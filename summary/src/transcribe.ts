@@ -87,35 +87,57 @@ export async function transcribeChunk(
 const POST_TRIES = 3
 /** The longest one chunk waits between POST tries while holding a slot. */
 const MAX_WAIT_MS = 5000
+/** One POST, response body included, is aborted after this long. */
+const POST_TIMEOUT_MS = Number(
+  process.env.SUMMARY_TRANSCRIBE_POST_TIMEOUT_MS ?? 60_000
+)
+
+class BadJob extends Error {
+  constructor() {
+    super("transcribe 201 without job_id")
+  }
+}
 
 /**
- * POSTs the chunk. The service account needs an Idempotency-Key; the chunk's
- * one key goes with every try, so a lost response, a 5xx, a busy reservation
- * (409 with Retry-After) or a 429 retried later returns the same job instead
- * of a duplicate. A 429 goes back to runWithBackoff, which calls this again.
+ * POSTs the chunk and returns its job id. The service account needs an
+ * Idempotency-Key; the chunk's one key goes with every try, so a lost
+ * response, a timeout, a 5xx, a busy reservation (409 with Retry-After) or a
+ * 429 retried later returns the same job instead of a duplicate. The 201 body
+ * is read inside the loop, so a connection that drops there is a retry too.
+ * A 429, or a Retry-After longer than MAX_WAIT_MS, goes back to
+ * runWithBackoff, which frees the slot while it waits and calls this again.
  */
 export async function createJob(
   form: FormData,
   key: string,
   wait: (ms: number) => Promise<void>
-): Promise<Attempt<Response>> {
+): Promise<Attempt<string>> {
   for (let tries = 1; ; tries++) {
     let created: Response | undefined
     let failure: unknown
     try {
+      const signal = AbortSignal.timeout(POST_TIMEOUT_MS)
       created = await fetch(`${base}/api/jobs`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "idempotency-key": key },
         body: form,
+        signal,
       })
+      if (created.ok) {
+        const body = (await created.json()) as { job_id?: unknown }
+        if (typeof body.job_id !== "string" || !body.job_id) throw new BadJob()
+        return { done: true, value: body.job_id }
+      }
     } catch (e) {
+      if (e instanceof BadJob) throw e
+      // A drop while reading a 201 body is a lost response: try again.
       failure = e
+      created = undefined
     }
     if (created?.status === 429) {
       await created.body?.cancel()
       return { done: false, retryAfter: created.headers.get("retry-after") }
     }
-    if (created?.ok) return { done: true, value: created }
     // A 409 without Retry-After is a payload conflict: retrying cannot help.
     const retryable =
       !created ||
@@ -131,32 +153,44 @@ export async function createJob(
         )
       throw new Error(`transcribe ${created.status}`)
     }
-    const seconds = Number(created?.headers.get("retry-after"))
+    const retryAfter = created?.headers.get("retry-after") ?? null
+    const seconds = Number(retryAfter)
     await created?.body?.cancel()
-    await wait(
-      seconds > 0 && Number.isFinite(seconds)
-        ? Math.min(seconds * 1000, MAX_WAIT_MS)
+    const delay =
+      retryAfter?.trim() && seconds > 0 && Number.isFinite(seconds)
+        ? seconds * 1000
         : 1000
+    // Too long to sit on a slot: let the back-off wait it out, same key.
+    if (delay > MAX_WAIT_MS) return { done: false, retryAfter }
+    await wait(delay)
+  }
+}
+
+/** GET with the bearer; a fetch error is not passed on, some carry headers. */
+async function get(url: string): Promise<Response> {
+  try {
+    return await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
+    })
+  } catch (e) {
+    throw new Error(
+      `transcribe GET failed: ${e instanceof Error ? e.name : "error"}`
     )
   }
 }
 
-async function finish(created: Response): Promise<Heard> {
-  const { job_id: job } = (await created.json()) as { job_id: string }
+async function finish(job: string): Promise<Heard> {
   const deadline = Date.now() + 90_000
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
-    const status = await fetch(`${base}/api/jobs/${job}`, {
-      headers: { authorization: `Bearer ${token}` },
-    })
+    const status = await get(`${base}/api/jobs/${job}`)
     if (!status.ok) throw new Error(`transcribe job ${status.status}`)
     const { stage } = (await status.json()) as { stage?: string }
     if (stage === "error") throw new Error("transcribe job failed")
     if (stage === "done") break
   }
-  const text = await fetch(`${base}/api/jobs/${job}/transcript.txt`, {
-    headers: { authorization: `Bearer ${token}` },
-  })
+  const text = await get(`${base}/api/jobs/${job}/transcript.txt`)
   if (!text.ok) throw new Error(`transcript ${text.status}`)
   return parseDiarized(await text.text())
 }
