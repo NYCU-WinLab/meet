@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { AGENT_ATTRIBUTE, CHAT_TOPIC, sendReply } from "../src/chat.js"
-import { answer, initial } from "../src/summarize.js"
+import {
+  AGENT_ATTRIBUTE,
+  CHAT_TOPIC,
+  keptAnswer,
+  sendReply,
+} from "../src/chat.js"
+import { answer, initial, type Line } from "../src/summarize.js"
 
 const ALICE = "11111111-1111-4111-8111-111111111111"
 const BOB = "22222222-2222-4222-8222-222222222222"
@@ -237,5 +242,42 @@ describe("sendReply", () => {
     const participant = sender()
     await sendReply(participant, SECRET, [])
     expect(participant.calls).toEqual([])
+  })
+})
+
+describe("what the meeting keeps of an answer", () => {
+  test("an answer from past meetings stays out of the next question", async () => {
+    const lines: Line[] = []
+    fakeServices(1, () => {})
+    const first = await respond([ALICE])
+    expect(first.text).toContain(SECRET)
+    lines.push({
+      at: Date.now(),
+      who: "agent（聊天）",
+      text: keptAnswer(first),
+    })
+    expect(JSON.stringify(lines)).not.toContain(SECRET)
+    expect(JSON.stringify(lines)).not.toContain("/recordings/r1")
+
+    // A guest joins and asks; the model is handed the kept lines.
+    const prompts: string[] = []
+    globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+      prompts.push(JSON.parse(String(init?.body)).messages[0].content)
+      return reply({
+        stop_reason: "end_turn",
+        usage: {},
+        content: [{ type: "text", text: "ok" }],
+      })
+    }) as typeof fetch
+    await answer(initial([]), lines, "Guest", "剛剛說了什麼？", "r", () => [
+      ALICE,
+      "guest-xyz",
+    ])
+    expect(prompts.length).toBeGreaterThan(0)
+    expect(prompts.join()).not.toContain(SECRET)
+  })
+
+  test("any other answer is kept as said", () => {
+    expect(keptAnswer({ text: "查不到。" })).toBe("查不到。")
   })
 })
