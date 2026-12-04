@@ -35,14 +35,29 @@ export type Heard = { text: string; speakers: number }
 
 const nothing: Heard = { text: "", speakers: 0 }
 
+/**
+ * Why a TRANSCRIBE_TOKEN cannot be used, or null when it can. Only a
+ * service-account credential honours the Idempotency-Key, so a personal `tk_`
+ * token would turn every POST retry into a duplicate GPU job. A credential
+ * with whitespace or control characters is refused before it reaches a header,
+ * where fetch would echo the whole value in its error. Never names the value.
+ */
+export function credentialProblem(value: string): string | null {
+  if (!value) return "TRANSCRIBE_TOKEN is not set"
+  if (!value.startsWith("sa_"))
+    return "TRANSCRIBE_TOKEN must be a Transcribe service-account credential (sa_...)"
+  if (!/^sa_[\x21-\x7e]+$/.test(value))
+    return "TRANSCRIBE_TOKEN holds whitespace or control characters"
+  return null
+}
+
+const tokenProblem = credentialProblem(token)
+
 export async function transcribeChunk(
   pcm: Buffer,
   sampleRate: number
 ): Promise<Heard> {
-  if (!token)
-    throw new Error(
-      "TRANSCRIBE_TOKEN (a Transcribe service-account credential) is not set"
-    )
+  if (tokenProblem) throw new Error(tokenProblem)
   if (pcm.byteLength < (sampleRate * 2 * minMs) / 1000) return nothing
   if (rms(pcm) < quiet) return nothing
   const form = new FormData()
@@ -105,10 +120,15 @@ export async function createJob(
     const retryable =
       !created ||
       created.status >= 500 ||
-      (created.status === 409 && created.headers.has("retry-after"))
+      (created.status === 409 &&
+        Boolean(created.headers.get("retry-after")?.trim()))
     if (!retryable || tries >= POST_TRIES) {
       await created?.body?.cancel()
-      if (!created) throw failure
+      // The fetch error is not passed on: some carry request headers.
+      if (!created)
+        throw new Error(
+          `transcribe POST failed: ${failure instanceof Error ? failure.name : "error"}`
+        )
       throw new Error(`transcribe ${created.status}`)
     }
     const seconds = Number(created?.headers.get("retry-after"))

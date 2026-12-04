@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { createJob, transcribeChunk } from "../src/transcribe.js"
+import {
+  createJob,
+  credentialProblem,
+  transcribeChunk,
+} from "../src/transcribe.js"
 
 const real = globalThis.fetch
 afterEach(() => {
@@ -148,5 +152,44 @@ describe("transcribeChunk", () => {
     expect(keys).toHaveLength(3)
     expect(new Set(keys).size).toBe(1)
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+  })
+})
+
+describe("credentialProblem", () => {
+  test("accepts a service-account credential", () => {
+    expect(credentialProblem("sa_abc.def-123_X")).toBeNull()
+  })
+
+  test("refuses a missing value and a personal tk_ token", () => {
+    expect(credentialProblem("")).toContain("not set")
+    expect(credentialProblem("tk_personal")).toContain("sa_")
+  })
+
+  test("refuses whitespace without naming the value", () => {
+    const problem = credentialProblem("sa_abc.\nsecret-part")
+    expect(problem).toContain("whitespace")
+    expect(problem).not.toContain("secret-part")
+  })
+})
+
+describe("createJob errors", () => {
+  test("a network failure on the last try drops the original error", async () => {
+    script([
+      new Error("Bearer sa_leak"),
+      new Error("Bearer sa_leak"),
+      new Error("Bearer sa_leak"),
+    ])
+    const err = await createJob(new FormData(), KEY, wait).catch((e) => e)
+    expect(String(err)).toContain("transcribe POST failed")
+    expect(String(err)).not.toContain("sa_leak")
+    expect(err.cause).toBeUndefined()
+  })
+
+  test("a 409 with a blank Retry-After is a conflict, not retried", async () => {
+    const seen = script([res(409, { "retry-after": " " })])
+    await expect(createJob(new FormData(), KEY, wait)).rejects.toThrow(
+      "transcribe 409"
+    )
+    expect(seen.keys).toHaveLength(1)
   })
 })
