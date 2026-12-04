@@ -3,9 +3,10 @@
 // before it leaves, so an open microphone with nobody talking costs nothing.
 // Each chunk is diarized: the speaker count tells a microphone that several
 // people in one room share from a microphone one member uses alone.
-import { Limiter, runWithBackoff } from "./limiter.js"
+import { Limiter, runWithBackoff, type Attempt } from "./limiter.js"
 
 const base = process.env.TRANSCRIBE_URL ?? "https://transcribe.winlab.tw"
+// A Transcribe service-account credential (`sa_<id>.<secret>`).
 const token = process.env.TRANSCRIBE_TOKEN ?? ""
 // Whisper guesses Japanese for Mandarin lectures when left to detect.
 const language = process.env.SUMMARY_LANGUAGE ?? "zh"
@@ -34,11 +35,29 @@ export type Heard = { text: string; speakers: number }
 
 const nothing: Heard = { text: "", speakers: 0 }
 
+/**
+ * Why a TRANSCRIBE_TOKEN cannot be used, or null when it can. Only a
+ * service-account credential honours the Idempotency-Key, so a personal `tk_`
+ * token would turn every POST retry into a duplicate GPU job. A credential
+ * with whitespace or control characters is refused before it reaches a header,
+ * where fetch would echo the whole value in its error. Never names the value.
+ */
+export function credentialProblem(value: string): string | null {
+  if (!value) return "TRANSCRIBE_TOKEN is not set"
+  if (!value.startsWith("sa_"))
+    return "TRANSCRIBE_TOKEN must be a Transcribe service-account credential (sa_...)"
+  if (!/^sa_[\x21-\x7e]+$/.test(value))
+    return "TRANSCRIBE_TOKEN holds whitespace or control characters"
+  return null
+}
+
+const tokenProblem = credentialProblem(token)
+
 export async function transcribeChunk(
   pcm: Buffer,
   sampleRate: number
 ): Promise<Heard> {
-  if (!token) throw new Error("TRANSCRIBE_TOKEN is not set")
+  if (tokenProblem) throw new Error(tokenProblem)
   if (pcm.byteLength < (sampleRate * 2 * minMs) / 1000) return nothing
   if (rms(pcm) < quiet) return nothing
   const form = new FormData()
@@ -49,25 +68,77 @@ export async function transcribeChunk(
   )
   form.set("language", language)
   form.set("diarize", "true")
+  // One key for the chunk's whole life: every retry, 429 included, reuses it.
+  const key = crypto.randomUUID()
   // The slot is held from the POST until the transcript is read, since the
   // service counts a job as in progress until then.
   return runWithBackoff(
     limiter,
     async () => {
-      const created = await fetch(`${base}/api/jobs`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-        body: form,
-      })
-      if (created.status === 429) {
-        await created.body?.cancel()
-        return { done: false, retryAfter: created.headers.get("retry-after") }
-      }
-      if (!created.ok) throw new Error(`transcribe ${created.status}`)
-      return { done: true, value: await finish(created) }
+      const created = await createJob(form, key, sleep)
+      if (!created.done) return created
+      return { done: true, value: await finish(created.value) }
     },
     { sleep, log: stamp }
   )
+}
+
+/** Tries of one POST that a lost response, a 5xx or a busy reservation may use up. */
+const POST_TRIES = 3
+/** The longest one chunk waits between POST tries while holding a slot. */
+const MAX_WAIT_MS = 5000
+
+/**
+ * POSTs the chunk. The service account needs an Idempotency-Key; the chunk's
+ * one key goes with every try, so a lost response, a 5xx, a busy reservation
+ * (409 with Retry-After) or a 429 retried later returns the same job instead
+ * of a duplicate. A 429 goes back to runWithBackoff, which calls this again.
+ */
+export async function createJob(
+  form: FormData,
+  key: string,
+  wait: (ms: number) => Promise<void>
+): Promise<Attempt<Response>> {
+  for (let tries = 1; ; tries++) {
+    let created: Response | undefined
+    let failure: unknown
+    try {
+      created = await fetch(`${base}/api/jobs`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "idempotency-key": key },
+        body: form,
+      })
+    } catch (e) {
+      failure = e
+    }
+    if (created?.status === 429) {
+      await created.body?.cancel()
+      return { done: false, retryAfter: created.headers.get("retry-after") }
+    }
+    if (created?.ok) return { done: true, value: created }
+    // A 409 without Retry-After is a payload conflict: retrying cannot help.
+    const retryable =
+      !created ||
+      created.status >= 500 ||
+      (created.status === 409 &&
+        Boolean(created.headers.get("retry-after")?.trim()))
+    if (!retryable || tries >= POST_TRIES) {
+      await created?.body?.cancel()
+      // The fetch error is not passed on: some carry request headers.
+      if (!created)
+        throw new Error(
+          `transcribe POST failed: ${failure instanceof Error ? failure.name : "error"}`
+        )
+      throw new Error(`transcribe ${created.status}`)
+    }
+    const seconds = Number(created?.headers.get("retry-after"))
+    await created?.body?.cancel()
+    await wait(
+      seconds > 0 && Number.isFinite(seconds)
+        ? Math.min(seconds * 1000, MAX_WAIT_MS)
+        : 1000
+    )
+  }
 }
 
 async function finish(created: Response): Promise<Heard> {
