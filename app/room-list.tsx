@@ -8,25 +8,10 @@ import { toast } from "sonner"
 import { Button, buttonVariants } from "@/components/ui/button"
 import type { RoomSummary } from "@/lib/livekit"
 import type { ProjectGroup } from "@/lib/portal"
+import { taipeiDay, taipeiTime } from "@/lib/taipei-time"
 
 import { endRoomAction } from "./actions"
 import { CreateRoom } from "./create-room"
-
-const time = new Intl.DateTimeFormat("zh-TW", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-  timeZone: "Asia/Taipei",
-})
-
-const day = new Intl.DateTimeFormat("zh-TW", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-  timeZone: "Asia/Taipei",
-})
 
 export type Scheduled = {
   name: string
@@ -86,7 +71,7 @@ export function RoomList({
                   <span className="truncate text-muted-foreground">
                     {room.participants.length > 0
                       ? room.participants.map((p) => p.name).join("、")
-                      : `${room.createdBy} 於 ${time.format(room.createdAt)} 開的，還沒有人`}
+                      : `${room.createdBy} 於 ${taipeiTime(room.createdAt)} 開的，還沒有人`}
                   </span>
                 </div>
                 <div className="flex justify-end gap-3">
@@ -114,7 +99,7 @@ export function RoomList({
                   <span className="font-medium">空的</span>
                   {next && i === firstFree && (
                     <span className="truncate text-muted-foreground">
-                      {`下一個預約：${day.format(next.startsAt)} ${next.title}`}
+                      {`下一個預約：${taipeiDay(next.startsAt)} ${next.title}`}
                     </span>
                   )}
                 </div>
@@ -138,7 +123,7 @@ export function RoomList({
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{room.title}</span>
                   <span className="truncate text-muted-foreground">
-                    {`${room.createdBy} 預約，${day.format(room.startsAt)} 開始，${time.format(room.endsAt)} 結束${room.agenda.length > 0 ? `，議程 ${room.agenda.length} 項` : ""}`}
+                    {`${room.createdBy} 預約，${taipeiDay(room.startsAt)} 開始，${taipeiTime(room.endsAt)} 結束${room.agenda.length > 0 ? `，議程 ${room.agenda.length} 項` : ""}`}
                   </span>
                 </div>
                 <div className="flex shrink-0 gap-3">
