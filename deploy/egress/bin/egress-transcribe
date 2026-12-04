@@ -139,6 +139,10 @@ sha_of() { [ -s "$1" ] && sha256sum "$1" | cut -c1-64; }
 # pending file with dir=1, the month folder for one written before that.
 remote_dir() { if [ -n "${dir:-}" ]; then echo "${folder%%/*}/$(urlencode "$stem")"; else echo "$folder"; fi; }
 tx() { curl -g -sS -H "Authorization: Bearer $TX_TOKEN" "$@"; }
+# A recording's name holds its title, and curl --form splits a file name at
+# ; or , (`a;b.mp4` uploads the file `a`). Quoted, the name is taken whole;
+# \ and " are escaped inside the quotes.
+form_file() { local p=${1//\\/\\\\}; p=${p//\"/\\\"}; printf '"%s"' "$p"; }
 # Sends a file to transcribe; prints the job id, or logs why it failed and
 # returns 1. Same function in egress-upload.
 tx_submit() { # <file>
@@ -152,7 +156,7 @@ tx_submit() { # <file>
   fi
   out=$(mktemp)
   code=$(curl -g -sS -o "$out" -w "%{http_code}" --max-time 1800 -H "Authorization: Bearer $TX_TOKEN" \
-    -F "file=@$src" -F language=zh -F diarize=true "$TX/api/jobs")
+    -F "file=@$(form_file "$src")" -F language=zh -F diarize=true "$TX/api/jobs")
   [ -z "$audio" ] || rm -f "$audio"
   if python3 -c 'import json,sys; j=json.load(open(sys.argv[1])).get("job_id",""); print(j); sys.exit(0 if j else 1)' "$out" 2>/dev/null; then
     rm -f "$out"; return 0

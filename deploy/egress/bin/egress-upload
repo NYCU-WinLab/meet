@@ -95,6 +95,10 @@ PY
 urlencode() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 
 STATE=/var/lib/egress-transcribe
+# A recording's name holds its title, and curl --form splits a file name at
+# ; or , (`a;b.mp4` uploads the file `a`). Quoted, the name is taken whole;
+# \ and " are escaped inside the quotes.
+form_file() { local p=${1//\\/\\\\}; p=${p//\"/\\\"}; printf '"%s"' "$p"; }
 # Sends a file to transcribe; prints the job id, or logs why it failed and
 # returns 1. Same function in egress-transcribe.
 tx_submit() { # <file>
@@ -108,7 +112,7 @@ tx_submit() { # <file>
   fi
   out=$(mktemp)
   code=$(curl -g -sS -o "$out" -w "%{http_code}" --max-time 1800 -H "Authorization: Bearer $TX_TOKEN" \
-    -F "file=@$src" -F language=zh -F diarize=true "${TX_URL:-https://transcribe.winlab.tw}/api/jobs")
+    -F "file=@$(form_file "$src")" -F language=zh -F diarize=true "${TX_URL:-https://transcribe.winlab.tw}/api/jobs")
   [ -z "$audio" ] || rm -f "$audio"
   if python3 -c 'import json,sys; j=json.load(open(sys.argv[1])).get("job_id",""); print(j); sys.exit(0 if j else 1)' "$out" 2>/dev/null; then
     rm -f "$out"; return 0
