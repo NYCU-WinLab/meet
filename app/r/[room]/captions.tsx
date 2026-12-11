@@ -1,15 +1,8 @@
 "use client"
 
 import { useRoomContext } from "@livekit/components-react"
-import { CaptionsIcon } from "lucide-react"
 import * as React from "react"
 
-import { Toggle } from "@/components/ui/toggle"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { fromSummary } from "@/lib/participants"
 
 // Captions: the summary service sends each transcribed chunk on a text
@@ -50,26 +43,6 @@ export function CaptionsProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useCaptions = () => React.useContext(CaptionsContext)
-
-export function CaptionsControl() {
-  const { on, toggle } = useCaptions()
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Toggle
-            pressed={on}
-            aria-label={on ? "關閉字幕" : "字幕"}
-            onPressedChange={toggle}
-          />
-        }
-      >
-        <CaptionsIcon />
-      </TooltipTrigger>
-      <TooltipContent>{on ? "關閉字幕" : "字幕"}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 /** The caption bar at the bottom of the stage. */
 export function Captions() {
