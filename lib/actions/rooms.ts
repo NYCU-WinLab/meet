@@ -150,14 +150,17 @@ export const listGroups = defineAction({
   run: async () => ({ groups: await projectGroups() }),
 })
 
+/** The title of a room opened on the spot when the member names none. */
+const defaultTitle = (name: string) => `${name} 的會議`
+
 export const createRoomAction = defineAction({
   name: "create_room",
   title: "開會議室",
   description:
-    "Opens a new meeting room now with a title and returns its name and link; refused while the most rooms that can be recorded at once (2) are open (https://meet.winlab.tw/r/<name>). Share the link; any lab member can join. The room records itself from the first member in; group (a slug from list_groups) files the recording under that project in GitLab, otherwise under the member's own username. agenda (one line per item) shows as a checklist the running summary ticks off. For a meeting booked ahead use schedule_room.",
+    'Opens a new meeting room now and returns its name and link; the title defaults to "<member name> 的會議"; refused while the most rooms that can be recorded at once (2) are open (https://meet.winlab.tw/r/<name>). Share the link; any lab member can join. The room records itself from the first member in; group (a slug from list_groups) files the recording under that project in GitLab, otherwise under the member\'s own username. agenda (one line per item) shows as a checklist the running summary ticks off. For a meeting booked ahead use schedule_room.',
   kind: "mutation",
   input: z.object({
-    title,
+    title: title.optional(),
     group,
     agenda: z
       .array(z.string().trim().min(1).max(200))
@@ -177,7 +180,7 @@ export const createRoomAction = defineAction({
     if ((await openRoomCount()) >= MAX_ROOMS) throw new Error(FULL_MESSAGE)
     const name = newRoomName()
     await createRoom(name, {
-      title: input.title,
+      title: input.title ?? defaultTitle(me.name),
       createdBy: me.name,
       opener: me.username ?? "",
       group: input.group ?? "",

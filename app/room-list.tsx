@@ -48,6 +48,7 @@ export function RoomList({
   scheduled,
   groups,
   self,
+  name,
 }: {
   rooms: RoomSummary[]
   maxRooms: number
@@ -55,6 +56,8 @@ export function RoomList({
   groups: ProjectGroup[]
   /** The member's username, the file prefix when no group is chosen. */
   self: string
+  /** The member's name, the default meeting title. */
+  name: string
 }) {
   const router = useRouter()
   const [ending, startEnding] = React.useTransition()
@@ -119,7 +122,7 @@ export function RoomList({
                   )}
                 </div>
                 <div className="flex justify-end">
-                  <CreateRoom groups={groups} self={self} />
+                  <CreateRoom groups={groups} self={self} name={name} />
                 </div>
               </>
             )}

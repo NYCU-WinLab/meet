@@ -18,15 +18,19 @@ import type { ProjectGroup } from "@/lib/portal"
 
 import { createRoom } from "./actions"
 
-// Opens a room and goes straight into it. The group names where the
+// Opens a room and goes straight into it. The title starts filled in, so
+// 開始 is the one press needed. The group names where the
 // recording is filed in GitLab; without one it goes under the member.
 export function CreateRoom({
   groups,
   self,
+  name,
 }: {
   groups: ProjectGroup[]
   /** The member's username, the file prefix when no group is chosen. */
   self: string
+  /** The member's name: the title starts as "<name> 的會議". */
+  name: string
 }) {
   const router = useRouter()
   const items = [
@@ -47,7 +51,7 @@ export function CreateRoom({
           )
           .filter(Boolean)
         const result = await createRoom(
-          String(data.get("title") ?? ""),
+          String(data.get("title") ?? "").trim() || undefined,
           group || undefined,
           agenda.length > 0 ? agenda : undefined
         )
@@ -58,8 +62,13 @@ export function CreateRoom({
         router.push(`/r/${result.name}`)
       }}
     >
-      <FormField label="會議名稱" required>
-        <Input name="title" maxLength={80} autoFocus />
+      <FormField label="會議名稱">
+        <Input
+          name="title"
+          maxLength={80}
+          defaultValue={`${name} 的會議`}
+          autoFocus
+        />
       </FormField>
       <FormField label="錄影歸檔到">
         <GroupSelect items={items} />
