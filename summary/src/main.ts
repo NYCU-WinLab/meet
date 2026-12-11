@@ -20,7 +20,6 @@ import type {
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk"
 
 import {
-  answer,
   finalize,
   initial,
   kindOf,
@@ -30,7 +29,7 @@ import {
   type AgendaState,
   type Summary,
 } from "./summarize.js"
-import { CHAT_TOPIC, keptAnswer, sendReply } from "./chat.js"
+import { CHAT_TOPIC } from "./chat.js"
 import { RoomMics } from "./room-mic.js"
 import { transcribeChunk } from "./transcribe.js"
 import { keepSummary, keptSummary } from "./usage.js"
@@ -57,8 +56,6 @@ const batchLines = Number(process.env.SUMMARY_BATCH_LINES ?? 40)
 
 export const SAMPLE_RATE = 16000
 export const TOPIC = "meet.summary"
-// A chat message that mentions the agent is a question for it.
-const MENTION = /@agent\b/i
 /** Who a room microphone's lines are said by: people there, not its account. */
 const ROOM = "會議室"
 /** Marks a line heard from the audio of a screen share: a video or another
@@ -99,8 +96,6 @@ type Meeting = {
   summarizing: boolean
   /** Microphones found to be shared by several people in one room. */
   roomMics: RoomMics
-  /** An @agent question is being answered; one at a time per room. */
-  answering: boolean
   /** Chunks sent to transcribe whose lines have not come back. */
   pending: number
   /** The service left; the final summary replaces the running one. */
@@ -260,7 +255,6 @@ async function join(name: string, metadata: string) {
     summary: initial(agenda, kind),
     summarizing: false,
     roomMics: new RoomMics(),
-    answering: false,
     pending: 0,
     closed: false,
     timer: setInterval(() => void refresh(meeting), summaryMs),
@@ -311,7 +305,6 @@ async function join(name: string, metadata: string) {
           text: said,
         })
         log(name, "chat line", said.length, "chars")
-        if (MENTION.test(said)) void ask(meeting, who, said)
       })
       .catch((error) => log(name, "chat read failed", error))
   })
@@ -506,55 +499,6 @@ const hasContent = (summary: Summary) =>
   summary.summary !== "" ||
   summary.agenda.length > 0 ||
   Object.values(summary.lists).some((list) => list.length > 0)
-
-// Answers one @agent question in the chat, and keeps the answer as a line
-// so the summary knows what was said.
-async function ask(meeting: Meeting, who: string, said: string) {
-  const reply = (text: string, to?: string[]) =>
-    sendReply(meeting.room.localParticipant, text, to)
-  if (meeting.answering) {
-    await reply("上一題還在查，等我回完再問。")
-    return
-  }
-  meeting.answering = true
-  try {
-    const question = said.replace(MENTION, "").trim().slice(0, 500)
-    const answered = await answer(
-      meeting.summary,
-      meeting.lines,
-      who,
-      question,
-      meeting.name,
-      // Everyone who reads the answer.
-      () =>
-        [...meeting.room.remoteParticipants.values()]
-          .filter((p) => p.kind === ParticipantKind.STANDARD)
-          .map((p) => p.identity),
-      glossaryOf(meeting)
-    )
-    // An answer quoting past meetings goes only to the people it was searched
-    // for, and its text stays out of the lines everyone's summary reads.
-    await reply(answered.text, answered.to)
-    meeting.lines.push({
-      at: Date.now(),
-      who: "agent（聊天）",
-      text: keptAnswer(answered),
-    })
-    log(
-      meeting.name,
-      "answered",
-      question.length,
-      "->",
-      answered.text.length,
-      "chars"
-    )
-  } catch (error) {
-    log(meeting.name, "answer failed", error)
-    await reply("這題查不到，稍後再試。").catch(() => {})
-  } finally {
-    meeting.answering = false
-  }
-}
 
 async function publish(meeting: Meeting) {
   await meeting.room.localParticipant?.sendText(
