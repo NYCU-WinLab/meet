@@ -1,5 +1,5 @@
-// One row per call the summary service makes to Claude: a summary rewrite or
-// an @agent answer. The dashboard adds them up into what the agent costs.
+// One row per call the summary service makes to Claude. The dashboard adds
+// them up into what the summary costs.
 import {
   doublePrecision,
   index,
@@ -16,7 +16,7 @@ export const aiUsage = pgTable(
     id: uuid().defaultRandom().primaryKey().notNull(),
     at: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
     room: text().notNull(),
-    /** summary (a rewrite) or answer (an @agent question). */
+    /** summary; answer on rows from before the chat agent was removed. */
     kind: text().notNull(),
     model: text().notNull(),
     inputTokens: integer().notNull().default(0),

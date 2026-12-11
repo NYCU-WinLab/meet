@@ -13,7 +13,7 @@ export type Usage = {
 
 export function reportUsage(
   room: string,
-  kind: "summary" | "answer",
+  kind: "summary",
   model: string,
   usage: Usage
 ) {

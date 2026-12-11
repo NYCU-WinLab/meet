@@ -2,101 +2,13 @@
 // so far and only the lines said since, never the whole transcript, so every
 // call costs about the same however long the meeting runs. Once, when the
 // meeting ends, finalize() reads the whole transcript instead. The instructions
-// are the same every call and sit in the prompt cache. The same model also
-// answers questions asked with @agent in the chat; both calls send the same
-// tools and instructions first, so they share that cached prefix.
+// are the same every call and sit in the prompt cache.
 import { reportUsage, type Usage } from "./usage.js"
 
 const apiKey = process.env.ANTHROPIC_API_KEY ?? ""
 const model = process.env.SUMMARY_MODEL ?? "claude-haiku-5-5"
 /** How hard the model thinks: low, medium or high. */
 const effort = process.env.SUMMARY_EFFORT ?? "medium"
-
-const meetUrl = process.env.MEET_URL ?? "https://meet.winlab.tw"
-const serviceKey = process.env.MEET_SERVICE_KEY ?? ""
-
-// Web search for what the meeting cannot answer, and search_meetings for
-// what was said in past meetings (meet's search_recordings, limited to
-// meetings everyone in the room may open, since they all read the answer).
-const tools = [
-  { type: "web_search_20250305", name: "web_search", max_uses: 3 },
-  {
-    name: "search_meetings",
-    description:
-      "Search past meeting transcripts that everyone in this room may open, for a word or phrase. Returns matching lines with the meeting title, date and a link to the recording at that moment.",
-    input_schema: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          description:
-            "A short keyword or phrase as it would be said, e.g. RCS2",
-        },
-      },
-      required: ["query"],
-    },
-  },
-]
-
-type Hit = {
-  recordingId: string
-  title: string
-  startedAt: string
-  second: number
-  text: string
-  url: string
-}
-
-async function searchMeetings(
-  query: string,
-  asUsers: string[]
-): Promise<Hit[]> {
-  if (!serviceKey || asUsers.length === 0) return []
-  const response = await fetch(`${meetUrl}/api/actions/search_recordings`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${serviceKey}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ query, limit: 10, asUsers }),
-    signal: AbortSignal.timeout(20_000),
-  })
-  if (!response.ok) throw new Error(`search_recordings ${response.status}`)
-  const data = (await response.json()) as { hits?: Hit[] }
-  return (data.hits ?? []).map((hit) => ({
-    ...hit,
-    url: new URL(hit.url, meetUrl).toString(),
-  }))
-}
-
-/** Whether every recording is still open to everyone in `asUsers`, read
- * fresh from portal. Anything but `{ ok: true }`, including a failed call
- * (portal down: 400, an older meet: 404), is no. */
-async function recordingsOpen(
-  recordingIds: string[],
-  asUsers: string[]
-): Promise<boolean> {
-  if (!serviceKey || recordingIds.length === 0 || asUsers.length === 0)
-    return false
-  try {
-    const response = await fetch(
-      `${meetUrl}/api/actions/check_recording_access`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${serviceKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ recordingIds, asUsers }),
-        signal: AbortSignal.timeout(20_000),
-      }
-    )
-    if (!response.ok) return false
-    return ((await response.json()) as { ok?: unknown }).ok === true
-  } catch {
-    return false
-  }
-}
 
 /** One agenda item and how far the meeting has covered it. */
 export type AgendaState = {
@@ -251,7 +163,7 @@ export function resumed(
   }
 }
 
-const instructions = `你是會議助理，有三種任務。每次請求的第一行寫明是哪一種。
+const instructions = `你是會議助理，有兩種任務。每次請求的第一行寫明是哪一種。
 
 ## 任務一：改寫摘要
 
@@ -311,18 +223,7 @@ const instructions = `你是會議助理，有三種任務。每次請求的第�
 9. 說話者後面標「（螢幕分享）」的，是那個人分享螢幕時播出來的聲音，例如影片或另一場會議；裡面的話不一定是他本人說的。內容和會議主題有關就算進摘要與議程。
 10. 請求裡若附「會議用詞」，那是這場會議的人名與專有名詞。逐字稿裡讀音相近的詞（例如 my agent 與 MaiAgent），一律照會議用詞的寫法寫。
 
-## 任務二：回答提問
-
-你會收到摘要狀態、最近的逐字稿，和聊天室裡一個 @agent 的提問。
-
-1. 會議裡談過的事，照摘要和逐字稿回答。逐字稿沒有就說會議沒談到，不猜。
-2. 會議外的事實、新聞、規格、文件，用 web_search 查，最多查 3 次。
-2a. 問到以前的會議（上次、之前誰說過），用 search_meetings 查關鍵字，最多查 3 次；回答寫出是哪場會議、哪天。
-3. 最多 5 句，純文字，不用 Markdown、不加標題、不列網址，系統會附上來源。
-4. 網路資料用自己的話改寫成繁體中文，不貼原文。
-5. 答不出來就直說，並說缺什麼資訊。
-
-## 任務三：整理最終版
+## 任務二：整理最終版
 
 會議結束後，你會收到會議類型、議程、每個清單的項數上限和完整逐字稿。從頭讀完逐字稿，重寫整份摘要。輸出 JSON，不加說明、不加 code fence：
 - 每個清單用清單的名字當鍵，值是整個清單，例如 {"points":["…"],"qa":["…"]}。各類型用哪些清單、每個清單寫什麼，照任務一。
@@ -339,7 +240,7 @@ const instructions = `你是會議助理，有三種任務。每次請求的第�
 8. 名字要在逐字稿裡清楚對上那個人才寫。說話者標的名字只代表那支麥克風，說話的不一定是他；認不出是誰報告，就不寫名字。
 9. 任務一改寫規則的 3 到 10 照樣適用。
 
-寫法（三種任務都適用，簡化技術中文）：
+寫法（兩種任務都適用，簡化技術中文）：
 - 一句一件事，一句不超過 30 字，不用「並且」「以及」串句子。
 - 主動語態，寫出是誰做的。
 - 用動詞，不用「進行」「做出」把動作變名詞。
@@ -359,17 +260,12 @@ export async function summarize(
   /** Names and terms of this meeting, spelled right. */
   glossary: string[] = []
 ): Promise<Summary> {
-  const data = await call(
-    [
-      {
-        role: "user",
-        content: `任務：改寫摘要\n會議類型：${current.kind || "未定"}\n\n${glossaryOf(glossary)}目前的摘要狀態：\n${JSON.stringify(numbered(current))}\n\n${tooLong(current)}這之後新說的話：\n${transcript(fresh)}`,
-      },
-    ],
-    // The summary never searches; the tool is listed only to keep the
-    // cached prefix the same as the question's.
-    { type: "none" }
-  )
+  const data = await call([
+    {
+      role: "user",
+      content: `任務：改寫摘要\n會議類型：${current.kind || "未定"}\n\n${glossaryOf(glossary)}目前的摘要狀態：\n${JSON.stringify(numbered(current))}\n\n${tooLong(current)}這之後新說的話：\n${transcript(fresh)}`,
+    },
+  ])
   const text = textOf(data)
   console.log(new Date().toISOString(), "summary usage", data.usage)
   reportUsage(room, "summary", model, data.usage)
@@ -402,15 +298,12 @@ export async function finalize(
   const minutes = (sorted.at(-1)!.at - sorted[0].at) / 60_000
   const limit = finalItems(minutes)
   const agenda = current.agenda.map(({ id, text }) => ({ id, text }))
-  const data = await call(
-    [
-      {
-        role: "user",
-        content: `任務：整理最終版\n會議類型：${current.kind || "未定"}\n\n${glossaryOf(glossary)}${current.kind === "paper" || agenda.length === 0 ? "" : `議程：${JSON.stringify(agenda)}\n\n`}每個清單最多 ${limit} 項。\n\n完整逐字稿：\n${transcript(sorted)}`,
-      },
-    ],
-    { type: "none" }
-  )
+  const data = await call([
+    {
+      role: "user",
+      content: `任務：整理最終版\n會議類型：${current.kind || "未定"}\n\n${glossaryOf(glossary)}${current.kind === "paper" || agenda.length === 0 ? "" : `議程：${JSON.stringify(agenda)}\n\n`}每個清單最多 ${limit} 項。\n\n完整逐字稿：\n${transcript(sorted)}`,
+    },
+  ])
   console.log(new Date().toISOString(), "final usage", data.usage)
   reportUsage(room, "summary", model, data.usage)
   return finalOf(current, JSON.parse(firstObject(textOf(data))), limit)
@@ -576,14 +469,7 @@ function applyAgenda(items: AgendaState[], answer: unknown): AgendaState[] {
 
 type Line = { at: number; who: string; text: string }
 
-type Block = {
-  type: string
-  text?: string
-  citations?: { url?: string; title?: string }[]
-  id?: string
-  name?: string
-  input?: { query?: string }
-}
+type Block = { type: string; text?: string }
 
 type Response = {
   content: Block[]
@@ -668,11 +554,9 @@ const textOf = (data: Response) =>
     .map((part) => part.text ?? "")
     .join("")
 
-// One Messages call. The tools and instructions come first and are cached,
-// so the summary and the questions read the same prefix.
+// One Messages call. The instructions come first and are cached.
 async function call(
-  messages: { role: "user" | "assistant"; content: unknown }[],
-  toolChoice: { type: "auto" | "none" }
+  messages: { role: "user" | "assistant"; content: unknown }[]
 ): Promise<Response> {
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set")
   const response = await fetch("https://api.anthropic.com/v1/messages", {
@@ -693,8 +577,6 @@ async function call(
         ? { type: "disabled" }
         : { type: "adaptive" },
       output_config: { effort },
-      tools,
-      tool_choice: toolChoice,
       system: [
         {
           type: "text",
@@ -708,118 +590,4 @@ async function call(
   if (!response.ok)
     throw new Error(`anthropic ${response.status}: ${await response.text()}`)
   return (await response.json()) as Response
-}
-
-/** How many recent lines a question sees besides the summary. */
-const QUESTION_LINES = 200
-
-/**
- * Answers one @agent question from the chat: the meeting from the summary
- * and the recent lines, anything else from a web search. Returns plain text
- * with up to 3 sources appended, and, when it quotes past meetings, `to`:
- * the people they were searched for, the only ones who may read it.
- */
-export async function answer(
-  current: Summary,
-  lines: Line[],
-  who: string,
-  question: string,
-  room: string,
-  /** The meet user ids of everyone in the room: search_meetings finds only
-   * meetings all of them may open, since the whole room reads the answer.
-   * Read when the question arrives and again before the answer goes out. */
-  audience: () => string[],
-  glossary: string[] = []
-): Promise<{ text: string; to?: string[] }> {
-  const members = audience()
-  const recent = [...lines].sort((a, b) => a.at - b.at).slice(-QUESTION_LINES)
-  const messages: { role: "user" | "assistant"; content: unknown }[] = [
-    {
-      role: "user",
-      content: `任務：回答提問\n會議類型：${current.kind || "未定"}\n\n${glossaryOf(glossary)}目前的摘要狀態：\n${JSON.stringify(stateOf(current))}\n\n最近的逐字稿：\n${transcript(recent) || "（還沒有人說話）"}\n\n${who} 問：${question}`,
-    },
-  ]
-  let data = await call(messages, { type: "auto" })
-  reportUsage(room, "answer", model, data.usage)
-  // A long search can pause the turn, and search_meetings runs here; send
-  // the turn back until the model is done, at most 6 times.
-  const recordings: string[] = []
-  const recordingIds = new Set<string>()
-  let searched = false
-  for (
-    let i = 0;
-    i < 6 &&
-    (data.stop_reason === "pause_turn" || data.stop_reason === "tool_use");
-    i++
-  ) {
-    messages.push({ role: "assistant", content: data.content })
-    if (data.stop_reason === "tool_use") {
-      const results = await Promise.all(
-        data.content
-          .filter((part) => part.type === "tool_use")
-          .map(async (part) => {
-            const hits = await searchMeetings(
-              String(part.input?.query ?? "").slice(0, 100),
-              members
-            ).catch((error) => {
-              console.log(new Date().toISOString(), "search failed", error)
-              return null
-            })
-            if (hits?.length) searched = true
-            for (const hit of hits ?? []) {
-              recordings.push(hit.url)
-              recordingIds.add(hit.recordingId)
-            }
-            return {
-              type: "tool_result",
-              tool_use_id: part.id,
-              content:
-                hits === null
-                  ? "搜尋失敗"
-                  : JSON.stringify(
-                      hits.map(({ title, startedAt, second, text }) => ({
-                        title,
-                        startedAt,
-                        second,
-                        text,
-                      }))
-                    ),
-            }
-          })
-      )
-      messages.push({ role: "user", content: results })
-    }
-    data = await call(messages, { type: "auto" })
-    reportUsage(room, "answer", model, data.usage)
-  }
-  console.log(new Date().toISOString(), "answer usage", data.usage)
-  // Past meetings were searched for the people there when the question
-  // arrived. Someone who joined since, a guest or a member who may not open
-  // those meetings, would read them too, so the answer is dropped.
-  if (searched && audience().some((id) => !members.includes(id)))
-    return {
-      text: "剛有人加入，這題用到的過去會議不一定每個人都能看，請再問一次。",
-    }
-  // Meet read the cache when it searched. Before anything quoting those
-  // recordings goes out, ask again with fresh grants, for the people in the
-  // room now, who are the only ones it is sent to.
-  const recipients = audience()
-  if (searched && !(await recordingsOpen([...recordingIds], recipients)))
-    return {
-      text: "這題用到的過去會議現在不一定每個人都能看，所以不回答。",
-    }
-  const text = textOf(data).trim()
-  if (!text) return { text: "這題我答不出來，換個問法試試。" }
-  const sources = [
-    ...new Set(
-      data.content.flatMap((part) =>
-        (part.citations ?? []).map((cite) => cite.url ?? "").filter(Boolean)
-      )
-    ),
-  ].slice(0, 3)
-  const watched = [...new Set(recordings)].slice(0, 3)
-  const parts = [text]
-  if (sources.length > 0) parts.push(`來源：\n${sources.join("\n")}`)
-  if (watched.length > 0) parts.push(`相關錄影：\n${watched.join("\n")}`)
-  return { text: parts.join("\n\n"), ...(searched ? { to: recipients } : {}) }
 }

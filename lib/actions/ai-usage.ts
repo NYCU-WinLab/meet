@@ -11,11 +11,11 @@ export const recordAiUsage = defineAction({
   name: "record_ai_usage",
   title: "記錄 AI 用量",
   description:
-    "For the summary service: records the tokens one Claude call used (a summary rewrite or an @agent answer) and its cost, for the dashboard. Summary service only.",
+    "For the summary service: records the tokens one Claude call used (a summary rewrite or the final summary) and its cost, for the dashboard. Summary service only.",
   kind: "mutation",
   input: z.object({
     room: z.string().min(1).max(100),
-    kind: z.enum(["summary", "answer"]),
+    kind: z.enum(["summary"]),
     model: z.string().min(1).max(64),
     inputTokens: tokens,
     cacheWriteTokens: tokens,

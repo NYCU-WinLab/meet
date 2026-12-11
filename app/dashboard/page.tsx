@@ -63,7 +63,7 @@ export default async function DashboardPage() {
               label="本週花費"
               unit="美元"
               trend={data.ai.cost}
-              note={`本月 ${data.ai.month.costUsd} 美元，摘要 ${data.ai.month.summaries} 次、回答提問 ${data.ai.month.answers} 次`}
+              note={`本月 ${data.ai.month.costUsd} 美元，摘要 ${data.ai.month.summaries} 次`}
             />
           </div>
         </section>

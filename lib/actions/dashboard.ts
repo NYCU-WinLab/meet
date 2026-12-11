@@ -44,10 +44,10 @@ export type Dashboard = {
   /** This month's recordings, for the operator. */
   recordings: { count: number; bytes: number; failed: number }
   /** What the summary agent cost in US dollars: by week, and this month
-   * with its summary rewrites and @agent answers. */
+   * with its count of summary calls. */
   ai: {
     cost: Trend
-    month: { costUsd: number; summaries: number; answers: number }
+    month: { costUsd: number; summaries: number }
   }
 }
 
@@ -102,7 +102,7 @@ export const dashboard = defineAction({
   name: "dashboard",
   title: "儀表板",
   description:
-    "Usage figures. now: rooms open, slots (maxRooms), members in rooms, recordings running. meetings, memberHours and fullHours (hours every slot was taken): this week, last week and the last 8 weeks. thisWeek: average meeting length and head count, most rooms open at once. heat: member minutes over 8 weeks by weekday (Monday first) and hour, Taipei time. groups: this month's meetings and minutes by project group or member. recordings: this month's count, bytes and failures. ai: what the summary agent cost in US dollars (Claude list price) by week, and this month with its count of summary rewrites and @agent answers.",
+    "Usage figures. now: rooms open, slots (maxRooms), members in rooms, recordings running. meetings, memberHours and fullHours (hours every slot was taken): this week, last week and the last 8 weeks. thisWeek: average meeting length and head count, most rooms open at once. heat: member minutes over 8 weeks by weekday (Monday first) and hour, Taipei time. groups: this month's meetings and minutes by project group or member. recordings: this month's count, bytes and failures. ai: what the summary agent cost in US dollars (Claude list price) by week, and this month with its count of summary calls.",
   kind: "query",
   input: z.object({}),
   run: async (): Promise<Dashboard> => {
@@ -242,17 +242,16 @@ export const dashboard = defineAction({
         row.at.getTime() >= month
     ).length
 
-    // The agent's calls: cost by week, and this month's count by kind.
+    // The summary's calls: cost by week, and this month's count.
     const costByWeek = zeros()
-    const aiMonth = { costUsd: 0, summaries: 0, answers: 0 }
+    const aiMonth = { costUsd: 0, summaries: 0 }
     for (const call of calls) {
       const t = call.at.getTime()
       const i = weekIndex(t)
       if (i >= 0) costByWeek[i] += call.costUsd
       if (t < month) continue
       aiMonth.costUsd += call.costUsd
-      if (call.kind === "answer") aiMonth.answers += 1
-      else aiMonth.summaries += 1
+      aiMonth.summaries += 1
     }
 
     // A personal meeting is filed under its opener's username: show their

@@ -6,24 +6,22 @@ import {
   useParticipants,
   type ReceivedChatMessage,
 } from "@livekit/components-react"
-import { BotIcon, SendIcon } from "lucide-react"
+import { SendIcon } from "lucide-react"
 import * as React from "react"
 import remarkBreaks from "remark-breaks"
 
 import { Markdown } from "@/components/markdown"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { fromSummary, memberOf } from "@/lib/participants"
+import { memberOf } from "@/lib/participants"
 import { cn } from "@/lib/utils"
 
 // The meeting chat, laid out like Discord: a picture and a name on the
 // first of a run of messages from one person, the rest under it. @name
-// mentions anyone in the room or the agent, and links open in a new tab.
+// mentions anyone in the room, and links open in a new tab.
 
-/** Who a message can mention: everyone in the room, and the agent. */
-type Person = { identity: string; name: string; agent?: boolean }
-
-const AGENT: Person = { identity: "agent", name: "agent", agent: true }
+/** Who a message can mention: everyone in the room. */
+type Person = { identity: string; name: string }
 
 /** Messages from one person within 5 minutes share one header. */
 const RUN_MS = 5 * 60 * 1000
@@ -56,7 +54,6 @@ export function Chat({
           ])
         ).values(),
       ],
-      AGENT,
     ],
     [participants]
   )
@@ -81,12 +78,11 @@ export function Chat({
     )
   }, [visible, chatMessages, localParticipant.identity, onUnread])
 
-  // A mention of me, or the agent answering my question, reaches me even
+  // A mention of me reaches me even
   // with the meeting in a background tab: a browser notification, and a
   // chime when the chat is not on screen. History from before I joined
   // stays quiet.
   const handled = React.useRef<number | null>(null)
-  const askedAgent = React.useRef(false)
   React.useEffect(() => {
     if (handled.current === null) {
       handled.current = chatMessages.length
@@ -96,16 +92,10 @@ export function Chat({
     handled.current = chatMessages.length
     for (const message of fresh) {
       const sender = senderOf(message, localParticipant.identity)
-      if (sender.mine) {
-        if (mentions(message.message, AGENT.name)) askedAgent.current = true
-        continue
-      }
-      const answer = sender.agent && askedAgent.current
-      if (answer) askedAgent.current = false
-      if (!answer && !mentions(message.message, myName)) continue
+      if (sender.mine || !mentions(message.message, myName)) continue
       if (!visible && sound) chime()
       if (document.visibilityState === "hidden")
-        notify(sender.agent ? "agent 回覆你" : `${sender.name} 提到你`, message)
+        notify(`${sender.name} 提到你`, message)
     }
   }, [chatMessages, localParticipant.identity, myName, visible, sound])
 
@@ -222,26 +212,9 @@ type Sender = {
   identity: string | null
   name: string
   mine: boolean
-  agent: boolean
 }
 
 function senderOf(message: ReceivedChatMessage, me: string): Sender {
-  // The agent is hidden, so its replies carry a mark instead of a sender.
-  // Only the summary service may carry the mark; anyone else could pass a
-  // made-up answer off as the agent's. The service joins hidden, so the
-  // client has no participant for it and `from` is empty; every visible
-  // sender, guests included, has one.
-  if (
-    message.attributes?.["meet.agent"] === "1" &&
-    fromSummary(message.from?.identity)
-  )
-    return {
-      key: "agent",
-      identity: null,
-      name: "agent",
-      mine: false,
-      agent: true,
-    }
   const identity = message.from?.identity ?? null
   // Per person, so a message from my phone is mine on my laptop too.
   const member = identity && memberOf(identity)
@@ -250,7 +223,6 @@ function senderOf(message: ReceivedChatMessage, me: string): Sender {
     identity,
     name: message.from?.name || identity || "某人",
     mine: !!member && member === memberOf(me),
-    agent: false,
   }
 }
 
@@ -267,15 +239,6 @@ function Avatar({
     "flex shrink-0 items-center justify-center overflow-hidden rounded-full",
     small ? "size-6" : "mt-1 size-10"
   )
-  if (sender.agent)
-    return (
-      <span
-        aria-hidden
-        className={cn(base, "bg-primary text-primary-foreground")}
-      >
-        <BotIcon className={small ? "size-4" : "size-5"} />
-      </span>
-    )
   if (!sender.identity || failed)
     return (
       <span
@@ -460,17 +423,13 @@ function Composer({
               <Avatar
                 sender={{
                   key: person.identity,
-                  identity: person.agent ? null : person.identity,
+                  identity: person.identity,
                   name: person.name,
                   mine: false,
-                  agent: person.agent ?? false,
                 }}
                 small
               />
               <span className="truncate">{person.name}</span>
-              {person.agent && (
-                <span className="text-muted-foreground">問會議或上網查</span>
-              )}
             </li>
           ))}
         </ul>
@@ -496,7 +455,7 @@ function Composer({
             setQuery(null)
           }
         }}
-        placeholder="說點什麼，@ 提及別人或 agent"
+        placeholder="說點什麼，@ 提及別人"
         aria-label="訊息"
         aria-expanded={open}
         aria-autocomplete="list"

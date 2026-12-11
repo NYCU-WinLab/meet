@@ -30,7 +30,6 @@ import {
   readText,
 } from "@/lib/nextcloud"
 import { emitErrorLog } from "@/lib/otel"
-import { memberOf } from "@/lib/participants"
 import { groupMembers, invitedBookings } from "@/lib/portal"
 import { parseSrt } from "@/lib/srt"
 
@@ -696,76 +695,11 @@ async function indexTranscripts(recs: Recording[]) {
 const likePattern = (query: string) =>
   `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
-/** The recordings a search covers. A member searches their own. The
- * summary service answers @agent in a chat everyone in the room reads, so it
- * names everyone there and searches only what all of them may open. */
-async function searchable(actor: Actor, asUsers?: string[]) {
-  if (!actor.service) {
-    if (asUsers) throw new Error("只給摘要服務用")
-    return visibleRecordings(actor.userId, await username(actor))
-  }
-  if (actor.service !== "summary" || !asUsers?.length)
-    throw new Error("只給成員或摘要服務用")
-  return sharedRecordings(asUsers)
+/** The recordings a search covers: the member's own. */
+async function searchable(actor: Actor) {
+  if (actor.service) throw new Error("只給成員用")
+  return visibleRecordings(actor.userId, await username(actor))
 }
-
-/** The recordings every one of these room participants may open; none when
- * anyone is a guest or not a member. `fresh` reads portal again instead of
- * its caches. */
-async function sharedRecordings(asUsers: string[], fresh = false) {
-  const ids = [...new Set(asUsers.map(memberOf))]
-  // A test participant or a guest has an identity that is not a user id.
-  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  if (!ids.every((id) => UUID.test(id))) return []
-  const rows = await db
-    .select({ id: user.id, username: user.username })
-    .from(user)
-    .where(inArray(user.id, ids))
-  // Someone in the room who is not a member: nothing is safe to show.
-  if (rows.length !== ids.length) return []
-  // One group read per check, so every participant is judged against the
-  // same snapshot. A failed read leaves no groups, as for one member.
-  // The read starts once and every participant awaits it, so the invite
-  // reads run beside it.
-  const snapshot = fresh
-    ? groupMembers({ fresh }).catch((error) => {
-        emitErrorLog(error, { source: "portal groups" })
-        return new Map<string, string[]>()
-      })
-    : undefined
-  const each = await Promise.all(
-    rows.map((row) =>
-      visibleRecordings(row.id, row.username ?? "", fresh, snapshot)
-    )
-  )
-  const shared = each
-    .slice(1)
-    .reduce(
-      (keep, recs) =>
-        new Set(recs.filter((r) => keep.has(r.id)).map((r) => r.id)),
-      new Set(each[0].map((r) => r.id))
-    )
-  return each[0].filter((r) => shared.has(r.id))
-}
-
-export const checkRecordingAccess = defineAction({
-  name: "check_recording_access",
-  title: "檢查錄影權限",
-  description:
-    "For the summary service: whether every recording id is still open to everyone in the room (asUsers). ok is true only when each id is one all of them may open; false when anyone is a guest or not a member, or any id is missing from the shared set. Summary service only.",
-  kind: "query",
-  input: z.object({
-    recordingIds: z.array(id).min(1).max(200),
-    asUsers: z.array(z.string().min(1).max(100)).min(1).max(50),
-  }),
-  async run(actor, { recordingIds, asUsers }) {
-    if (actor.service !== "summary") throw new Error("只給摘要服務用")
-    const shared = new Set(
-      (await sharedRecordings(asUsers, true)).map((r) => r.id)
-    )
-    return { ok: recordingIds.every((rid) => shared.has(rid)) }
-  },
-})
 
 export const searchRecordings = defineAction({
   name: "search_recordings",
@@ -776,11 +710,9 @@ export const searchRecordings = defineAction({
   input: z.object({
     query: z.string().trim().min(1).max(100),
     limit: z.number().int().min(1).max(50).default(20),
-    /** For the summary service only: everyone in the room. */
-    asUsers: z.array(z.string().min(1).max(100)).min(1).max(50).optional(),
   }),
-  async run(actor, { query, limit, asUsers }) {
-    const recs = await searchable(actor, asUsers)
+  async run(actor, { query, limit }) {
+    const recs = await searchable(actor)
     if (recs.length === 0) return { hits: [] }
     await indexTranscripts(recs)
     const byId = new Map(recs.map((r) => [r.id, r]))
