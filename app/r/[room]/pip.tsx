@@ -14,23 +14,13 @@ import {
   type Participant,
   type RemoteTrack,
 } from "livekit-client"
-import {
-  LogOutIcon,
-  MicIcon,
-  MicOffIcon,
-  PictureInPicture2Icon,
-} from "lucide-react"
+import { LogOutIcon, MicIcon, MicOffIcon } from "lucide-react"
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 // Picture-in-picture: the person speaking stays on screen while the member
@@ -97,7 +87,10 @@ function copyStyles(target: Window) {
   target.document.body.className = "bg-background text-foreground"
 }
 
-export function PipControl() {
+/** Picture-in-picture for the More menu: whether it is open, the way to
+ * open or close it, and the hidden pieces it needs mounted while the
+ * meeting lasts (the fallback video and the window's contents). */
+export function usePip() {
   const featured = useFeatured()
   const [pipWindow, setPipWindow] = React.useState<Window | null>(null)
   const [floating, setFloating] = React.useState(false)
@@ -177,22 +170,9 @@ export function PipControl() {
   }, [open])
 
   const active = pipWindow !== null || floating
-  return (
+  const toggle = () => (active ? close() : void open())
+  const element = (
     <>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Toggle
-              pressed={active}
-              aria-label={active ? "關閉子母畫面" : "子母畫面"}
-              onPressedChange={() => (active ? close() : void open())}
-            />
-          }
-        >
-          <PictureInPicture2Icon />
-        </TooltipTrigger>
-        <TooltipContent>{active ? "關閉子母畫面" : "子母畫面"}</TooltipContent>
-      </Tooltip>
       <video
         ref={video}
         muted
@@ -205,6 +185,7 @@ export function PipControl() {
         createPortal(<PipView featured={featured} />, pipWindow.document.body)}
     </>
   )
+  return { active, toggle, element }
 }
 
 function PipView({

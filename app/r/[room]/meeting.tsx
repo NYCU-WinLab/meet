@@ -40,6 +40,7 @@ import {
   MicOffIcon,
   MonitorUpIcon,
   PinIcon,
+  PictureInPicture2Icon,
   PinOffIcon,
   SignalLowIcon,
   SwitchCameraIcon,
@@ -61,6 +62,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -74,13 +79,8 @@ import {
 import { cn } from "@/lib/utils"
 import { fromSummary } from "@/lib/participants"
 
-import {
-  Captions,
-  CaptionsControl,
-  CaptionsProvider,
-  useCaptions,
-} from "./captions"
-import { DeviceMenu } from "./device-menu"
+import { Captions, CaptionsProvider, useCaptions } from "./captions"
+import { DeviceSubmenu, useFallbackNotice } from "./device-menu"
 import { GuestInvite } from "./guest-invite"
 import {
   OPEN_STANNY_EVENT,
@@ -98,7 +98,7 @@ import {
   useHandQueue,
   useMyHand,
 } from "./raise-hand"
-import { PipControl } from "./pip"
+import { usePip } from "./pip"
 
 // One meeting: everyone's camera (or their name when it is off), a shared
 // screen when there is one, and the member's own controls. Camera and
@@ -517,8 +517,9 @@ function ControlsInCorner(props: React.ComponentProps<typeof Controls>) {
   return slot ? createPortal(<Controls {...props} />, slot) : null
 }
 
-// Controls in three groups: what I send (mic, camera, screen), the meeting
-// (its panel, its link), and leaving.
+// The same 7 controls on every screen: microphone, camera, screen share,
+// reactions, the panel, More and leave. Everything else sits in More, the
+// way Zoom and Google Meet fold theirs.
 function Controls({
   open,
   onToggle,
@@ -533,7 +534,7 @@ function Controls({
   pending: number
   /** May make guest links: every member. */
   invite: boolean
-  /** In through a guest link: no room microphone, no meeting link to copy. */
+  /** In through a guest link: no hand, no Stanny, no meeting link to copy. */
   guest: boolean
   /** Whether this member hears the meeting, and the way to change it. */
   sound: { hearing: boolean; toggle: () => void }
@@ -547,9 +548,9 @@ function Controls({
   } = useLocalParticipant()
   const mic = useTrackToggle({ source: Track.Source.Microphone })
   const camera = useTrackToggle({ source: Track.Source.Camera })
-  const hand = useMyHand()
-  const stanny = useStanny()
-  const [inviting, setInviting] = React.useState(false)
+  const pip = usePip()
+  useFallbackNotice("audioinput", "麥克風")
+  useFallbackNotice("videoinput", "鏡頭")
   const wasSharing = React.useRef(false)
   const screen = useTrackToggle({
     source: Track.Source.ScreenShare,
@@ -576,55 +577,38 @@ function Controls({
         <span className="contents max-md:hidden">
           <Divider />
         </span>
-        <div className="flex items-center gap-1">
-          <span className="relative">
-            <Control
-              label={`${isMicrophoneEnabled ? "關麥克風" : "開麥克風"}（${MOD}D）`}
-              variant="alert"
-              pressed={isMicrophoneEnabled}
-              pending={mic.pending}
-              onClick={() => mic.toggle()}
-              offIcon={<MicOffIcon />}
-            >
-              <MicIcon />
-            </Control>
-            <MicLevel
-              track={
-                isMicrophoneEnabled
-                  ? microphoneTrack?.track?.mediaStreamTrack
-                  : undefined
-              }
-            />
-          </span>
-          <span className="contents max-md:hidden">
-            <DeviceMenu kind="audioinput" label="麥克風" />
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
+        <span className="relative">
           <Control
-            label={`${isCameraEnabled ? "關鏡頭" : "開鏡頭"}（${MOD}E）`}
+            label={`${isMicrophoneEnabled ? "關麥克風" : "開麥克風"}（${MOD}D）`}
             variant="alert"
-            pressed={isCameraEnabled}
-            pending={camera.pending}
-            onClick={() => camera.toggle()}
-            offIcon={<VideoOffIcon />}
+            pressed={isMicrophoneEnabled}
+            pending={mic.pending}
+            onClick={() => mic.toggle()}
+            offIcon={<MicOffIcon />}
           >
-            <VideoIcon />
+            <MicIcon />
           </Control>
-          <span className="contents max-md:hidden">
-            <DeviceMenu kind="videoinput" label="鏡頭" />
-          </span>
-        </div>
-        <div className="flex items-center gap-3 max-md:hidden">
-          <Control
-            label={sound.hearing ? "關閉會議聲音" : "開啟會議聲音"}
-            variant="alert"
-            pressed={sound.hearing}
-            onClick={sound.toggle}
-            offIcon={<VolumeOffIcon />}
-          >
-            <Volume2Icon />
-          </Control>
+          <MicLevel
+            track={
+              isMicrophoneEnabled
+                ? microphoneTrack?.track?.mediaStreamTrack
+                : undefined
+            }
+          />
+        </span>
+        <Control
+          label={`${isCameraEnabled ? "關鏡頭" : "開鏡頭"}（${MOD}E）`}
+          variant="alert"
+          pressed={isCameraEnabled}
+          pending={camera.pending}
+          onClick={() => camera.toggle()}
+          offIcon={<VideoOffIcon />}
+        >
+          <VideoIcon />
+        </Control>
+        {/* A phone cannot share its screen from a browser; its More menu
+            offers it where it can. */}
+        <span className="contents max-md:hidden">
           <Control
             label={isScreenShareEnabled ? "停止分享螢幕" : "分享螢幕"}
             pressed={isScreenShareEnabled}
@@ -633,33 +617,8 @@ function Controls({
           >
             <MonitorUpIcon />
           </Control>
-        </div>
+        </span>
         <ReactionPicker />
-        <div className="flex items-center gap-3 max-md:hidden">
-          <CaptionsControl />
-          {/* A guest has no account to ask Stanny with. */}
-          {!guest && (
-            <Control
-              label={stanny.here ? "請小昱宏離開" : "請小昱宏加入"}
-              pressed={stanny.here}
-              pending={stanny.pending}
-              onClick={() => void stanny.toggle()}
-            >
-              <BotIcon />
-            </Control>
-          )}
-          {/* Raising a hand is an attribute a guest's token may not set. */}
-          {!guest && (
-            <Control
-              label={hand.up ? "放下手" : "舉手"}
-              pressed={hand.up}
-              onClick={() => void hand.set(!hand.up)}
-            >
-              <HandIcon />
-            </Control>
-          )}
-          <Divider />
-        </div>
         <Control
           label={
             (open ? "收起摘要與聊天" : "摘要與聊天") +
@@ -672,52 +631,17 @@ function Controls({
           <MessagesSquareIcon />
         </Control>
         <MoreMenu
-          hand={hand}
           sharing={isScreenShareEnabled}
           onShare={() => screen.toggle()}
           sound={sound}
           guest={guest}
-          onInvite={invite ? () => setInviting(true) : undefined}
+          invite={invite}
+          pip={pip}
         />
-        {invite && <GuestInvite open={inviting} onOpenChange={setInviting} />}
-        <div className="flex items-center gap-3 max-md:hidden">
-          {invite && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="邀請訪客"
-                    onClick={() => setInviting(true)}
-                  />
-                }
-              >
-                <UserPlusIcon />
-              </TooltipTrigger>
-              <TooltipContent>邀請訪客</TooltipContent>
-            </Tooltip>
-          )}
-          {!guest && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="複製會議連結"
-                    onClick={() => void copyLink()}
-                  />
-                }
-              >
-                <LinkIcon />
-              </TooltipTrigger>
-              <TooltipContent>複製會議連結</TooltipContent>
-            </Tooltip>
-          )}
-          <PipControl />
+        {pip.element}
+        <span className="contents max-md:hidden">
           <Divider />
-        </div>
+        </span>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -743,26 +667,30 @@ const copyLink = async () => {
   toast.success("已複製會議連結")
 }
 
-// A phone has room for the main controls only (mic, camera, reactions, the
-// panel, leave); the rest sit in this menu. Wider screens never show it.
+// Everything past the 7 controls. Wider screens pick devices from submenus
+// and float the speaker; a phone flips between its cameras and shares its
+// screen from here where the browser can.
 function MoreMenu({
-  hand,
   sharing,
   onShare,
   sound,
   guest,
-  onInvite,
+  invite,
+  pip,
 }: {
-  hand: ReturnType<typeof useMyHand>
   sharing: boolean
   onShare: () => void
   sound: { hearing: boolean; toggle: () => void }
   guest: boolean
-  /** Opens the guest link form; members only. */
-  onInvite?: () => void
+  /** May make guest links: every member. */
+  invite: boolean
+  pip: ReturnType<typeof usePip>
 }) {
   const room = useRoomContext()
   const captions = useCaptions()
+  const hand = useMyHand()
+  const stanny = useStanny()
+  const [inviting, setInviting] = React.useState(false)
   const canShare =
     typeof navigator !== "undefined" &&
     typeof navigator.mediaDevices?.getDisplayMedia === "function"
@@ -787,58 +715,98 @@ function MoreMenu({
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="更多"
+    <>
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" size="icon" aria-label="更多" />
+                }
+              />
+            }
+          >
+            <EllipsisIcon />
+          </TooltipTrigger>
+          <TooltipContent>更多</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end">
+          <span className="contents max-md:hidden">
+            <DeviceSubmenu kind="audioinput" label="麥克風" />
+            <DeviceSubmenu kind="videoinput" label="鏡頭" />
+            <DropdownMenuSeparator />
+          </span>
+          <DropdownMenuItem
             className="md:hidden"
-          />
-        }
-      >
-        <EllipsisIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top">
-        <DropdownMenuItem onClick={() => void nextCamera()}>
-          <SwitchCameraIcon />
-          切換鏡頭
-        </DropdownMenuItem>
-        {!guest && (
-          <DropdownMenuItem onClick={() => void hand.set(!hand.up)}>
-            <HandIcon />
-            {hand.up ? "放下手" : "舉手"}
+            onClick={() => void nextCamera()}
+          >
+            <SwitchCameraIcon />
+            切換鏡頭
           </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={sound.toggle}>
-          {sound.hearing ? <Volume2Icon /> : <VolumeOffIcon />}
-          {sound.hearing ? "關閉會議聲音" : "開啟會議聲音"}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={captions.toggle}>
-          <CaptionsIcon />
-          {captions.on ? "關閉字幕" : "字幕"}
-        </DropdownMenuItem>
-        {canShare && (
-          <DropdownMenuItem onClick={onShare}>
-            <MonitorUpIcon />
-            {sharing ? "停止分享螢幕" : "分享螢幕"}
+          {canShare && (
+            <DropdownMenuItem className="md:hidden" onClick={onShare}>
+              <MonitorUpIcon />
+              {sharing ? "停止分享螢幕" : "分享螢幕"}
+            </DropdownMenuItem>
+          )}
+          {!guest && (
+            <DropdownMenuItem onClick={() => void hand.set(!hand.up)}>
+              <HandIcon />
+              {hand.up ? "放下手" : "舉手"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onClick={sound.toggle}>
+            {sound.hearing ? <Volume2Icon /> : <VolumeOffIcon />}
+            {sound.hearing ? "關閉會議聲音" : "開啟會議聲音"}
           </DropdownMenuItem>
-        )}
-        {!guest && (
-          <DropdownMenuItem onClick={() => void copyLink()}>
-            <LinkIcon />
-            複製會議連結
+          <DropdownMenuItem onClick={captions.toggle}>
+            <CaptionsIcon />
+            {captions.on ? "關閉字幕" : "字幕"}
           </DropdownMenuItem>
-        )}
-        {onInvite && (
-          <DropdownMenuItem onClick={onInvite}>
-            <UserPlusIcon />
-            邀請訪客
+          {/* A guest has no account to ask Stanny with. */}
+          {!guest && (
+            <DropdownMenuItem
+              disabled={stanny.pending}
+              onClick={() => void stanny.toggle()}
+            >
+              <BotIcon />
+              {stanny.here ? "請小昱宏離開" : "請小昱宏加入"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem className="max-md:hidden" onClick={pip.toggle}>
+            <PictureInPicture2Icon />
+            {pip.active ? "關閉子母畫面" : "子母畫面"}
           </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {(!guest || invite) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <UserPlusIcon />
+                  邀請
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {!guest && (
+                    <DropdownMenuItem onClick={() => void copyLink()}>
+                      <LinkIcon />
+                      複製成員連結
+                    </DropdownMenuItem>
+                  )}
+                  {invite && (
+                    <DropdownMenuItem onClick={() => setInviting(true)}>
+                      <UserPlusIcon />
+                      產生訪客連結
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {invite && <GuestInvite open={inviting} onOpenChange={setInviting} />}
+    </>
   )
 }
 
