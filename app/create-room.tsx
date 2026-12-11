@@ -19,7 +19,7 @@ import type { ProjectGroup } from "@/lib/portal"
 import { createRoom } from "./actions"
 
 // Opens a room and goes straight into it. The title starts filled in, so
-// 開始 is the one press needed. The group names where the
+// the start button is the one press needed. The group names where the
 // recording is filed in GitLab; without one it goes under the member.
 export function CreateRoom({
   groups,
@@ -29,7 +29,7 @@ export function CreateRoom({
   groups: ProjectGroup[]
   /** The member's username, the file prefix when no group is chosen. */
   self: string
-  /** The member's name: the title starts as "<name> 的會議". */
+  /** The member's name, used in the default title. */
   name: string
 }) {
   const router = useRouter()
