@@ -226,9 +226,22 @@ finish() { # <pending> <job> <srt> <transcript status> <notes status> <tmp dir>
 # MP4 alone and DL_URL is the share root, as it always was.
 # Values go with --form-string: curl's --form reads a file when a value
 # starts with @ or <, and a title may.
+# Test rooms stay out of the helper: their recordings are only for whoever
+# tested, and testers often delete them before the helper fetches them (on
+# 2026-12-11 that failed 4 helper pipelines). A test room has a name part
+# "test" or "tst" (kil-xrp-tst), or a title with 測試 or the word test.
+# The recording, transcript and notes still go to Nextcloud.
+is_test_room() { # <room> <title>
+  local part title=${2,,}
+  for part in ${1//-/ }; do case "${part,,}" in test|tst) return 0 ;; esac; done
+  [[ $2 == *測試* ]] && return 0
+  [[ $title =~ (^|[^a-z])test([^a-z]|$) ]]
+}
+
 hand_off() { # <pending>; needs the pending file's fields in scope
   local pending=$1 mp4="$STATE/$job.mp4" size sha path root
   [ -n "${GL_TRIGGER_TOKEN:-}" ] && [ -n "${GL_TRIGGER_URL:-}" ] || return 0
+  if is_test_room "${room:-}" "${subject:-}"; then echo "test room, helper not told: $stem"; return 0; fi
   # Unsigned, the helper refuses it: keep the recording until the secret is set.
   [ -n "${HELPER_RELAY_SECRET:-}" ] || { echo "HELPER_RELAY_SECRET unset, helper not told yet: $stem" >&2; return 1; }
   [ -f "$mp4" ] || { echo "no local MP4 to hand off: $stem" >&2; return 0; }
