@@ -26,6 +26,7 @@ export default async function Home() {
           scheduled={scheduled}
           groups={groups}
           self={me.username ?? me.name}
+          name={me.name}
         />
       </div>
     </MeetShell>
