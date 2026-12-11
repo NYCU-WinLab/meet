@@ -129,7 +129,7 @@ tx_submit() { # <file>
 # Tells meet where the recording is, so the members it belongs to find it
 # on meet.winlab.tw/recordings. Needs the fields in scope. A failure never
 # stops the upload (the file is already in Nextcloud): the request is kept
-# in $FILING and sent again on every run until meet takes it.
+# in $FILING and sent again on every run until meet takes it, for up to 14 days.
 FILING=/var/lib/egress-filing
 file_with_meet() { # <folder> <stem> <bytes> <mtime>
   [ -n "${MEET_URL:-}" ] && [ -n "${MEET_SERVICE_KEY:-}" ] || return 0
@@ -152,15 +152,25 @@ PY
 
 # Sends one kept file_recording request; removes it once meet answers 200.
 # A 400 (meet refused the input) is kept as .rejected for a person to read.
+# Any other answer (401, 5xx, no answer) keeps it for the next run, for up
+# to FILING_MAX_DAYS (14) days from when it was written; after that it is
+# kept as .expired for a person to read and is not sent again.
 send_filing() { # <spool file>
-  local code
+  local code days
   code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 \
     -H "Authorization: Bearer $MEET_SERVICE_KEY" -H "content-type: application/json" \
     --data-binary "@$1" "${MEET_URL%/}/api/actions/file_recording")
   case "$code" in
     200) rm -f "$1" ;;
     400) mv "$1" "${1%.json}.rejected"; echo "meet refused file_recording: $1" >&2 ;;
-    *) echo "meet file_recording failed ($code), kept for the next run: $1" >&2 ;;
+    *)
+      days=$((($(date +%s) - $(stat -c %Y "$1")) / 86400))
+      if [ "$days" -ge "${FILING_MAX_DAYS:-14}" ]; then
+        mv "$1" "${1%.json}.expired"
+        echo "meet file_recording failed ($code) for $days days, gave up: ${1%.json}.expired" >&2
+      else
+        echo "meet file_recording failed ($code), waited $days days, kept for the next run: $1" >&2
+      fi ;;
   esac
 }
 
