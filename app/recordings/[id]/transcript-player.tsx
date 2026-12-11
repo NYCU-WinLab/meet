@@ -20,6 +20,10 @@ function seconds(stamp: string) {
   return Number(h) * 3600 + Number(m) * 60 + Number(rest.replace(",", "."))
 }
 
+/** A speaker the transcript could not name ("[SPEAKER_06] ") says nothing to
+ * a reader; a named one ("[詹詠翔] ") stays. */
+const UNNAMED = /^\[SPEAKER_\d+\]\s*/
+
 function parseSrt(source: string): Cue[] {
   return source
     .replace(/\r/g, "")
@@ -33,6 +37,7 @@ function parseSrt(source: string): Cue[] {
         .slice(at + 1)
         .join(" ")
         .trim()
+        .replace(UNNAMED, "")
       return text ? [{ start: seconds(from), end: seconds(to), text }] : []
     })
 }
