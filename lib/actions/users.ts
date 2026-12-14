@@ -28,6 +28,9 @@ export const whoami = defineAction({
   },
 })
 
+const memberId =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export const memberAvatar = defineAction({
   name: "member_avatar",
   title: "成員頭像",
@@ -36,6 +39,9 @@ export const memberAvatar = defineAction({
   kind: "query",
   input: z.object({ user_id: z.string().min(1).max(64) }),
   run: async (_actor, input) => {
+    // Agents (agent-…) and guests join with identities that are not meet ids;
+    // they have no avatar, and the uuid column would reject them.
+    if (!memberId.test(input.user_id)) return null
     const [member] = await db
       .select({ username: user.username })
       .from(user)
