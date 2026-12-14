@@ -410,7 +410,6 @@ function MiniTile({
   const name = participant.name || participant.identity
   return (
     <div
-      title={small ? name : undefined}
       className={cn(
         "relative overflow-hidden bg-muted transition-all duration-state",
         small ? "rounded-control" : "rounded-menu",
@@ -439,11 +438,16 @@ function MiniTile({
           </span>
         </div>
       )}
-      {!small && (
-        <div className="absolute right-1 bottom-1 left-1 flex w-fit max-w-full rounded-control bg-overlay px-3 py-1 backdrop-blur-md">
-          <span className="truncate">{screen ? `${name} 的螢幕` : name}</span>
-        </div>
-      )}
+      <div
+        className={cn(
+          "absolute flex w-fit max-w-full rounded-control bg-overlay backdrop-blur-md",
+          small
+            ? "right-0.5 bottom-0.5 left-0.5 px-2"
+            : "right-1 bottom-1 left-1 px-3 py-1"
+        )}
+      >
+        <span className="truncate">{screen ? `${name} 的螢幕` : name}</span>
+      </div>
     </div>
   )
 }
