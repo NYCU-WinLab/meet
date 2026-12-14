@@ -31,6 +31,7 @@ import {
   HandIcon,
   CircleDashedIcon,
   CaptionsIcon,
+  CheckIcon,
   CircleDotIcon,
   EllipsisIcon,
   LinkIcon,
@@ -774,10 +775,22 @@ function MoreMenu({
               {stanny.here ? "請小昱宏離開" : "請小昱宏加入"}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem className="max-md:hidden" onClick={pip.toggle}>
-            <PictureInPicture2Icon />
-            {pip.active ? "關閉子母畫面" : "子母畫面"}
-          </DropdownMenuItem>
+          {pip.supported && (
+            <DropdownMenuItem onClick={pip.toggle}>
+              <PictureInPicture2Icon />
+              {pip.active ? "關閉子母畫面" : "子母畫面"}
+            </DropdownMenuItem>
+          )}
+          {pip.auto && (
+            <DropdownMenuItem
+              className="max-md:hidden"
+              closeOnClick={false}
+              onClick={() => pip.auto?.set(!pip.auto.on)}
+            >
+              {pip.auto.on ? <CheckIcon /> : <span className="size-4" />}
+              切換分頁時自動開子母畫面
+            </DropdownMenuItem>
+          )}
           {(!guest || invite) && (
             <>
               <DropdownMenuSeparator />
