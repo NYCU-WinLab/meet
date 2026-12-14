@@ -29,8 +29,8 @@ type Person = {
   mention: string
 }
 
-/** The lab's assistant joins as agent-<id> with no name of its own. */
-const AGENT_NAME = "小昱宏"
+/** The lab's assistant joins as agent-<id>, named Stanny (older builds had no name). */
+const AGENT_NAME = "Stanny"
 const isAgent = (identity: string) => identity.startsWith("agent-")
 
 /** Messages from one person within 5 minutes share one header. */
@@ -218,8 +218,11 @@ function chime() {
 }
 
 function personOf(identity: string, name?: string): Person {
-  if (isAgent(identity))
-    return { identity, name: AGENT_NAME, mention: identity }
+  if (isAgent(identity)) {
+    // The picker inserts @Stanny, a name Stanny answers to; never the agent-<id> code.
+    const shown = name && !isAgent(name) ? name : AGENT_NAME
+    return { identity, name: shown, mention: shown }
+  }
   const shown = name || identity
   return { identity, name: shown, mention: shown }
 }
