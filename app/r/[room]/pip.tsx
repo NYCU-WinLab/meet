@@ -234,7 +234,14 @@ function usePipState() {
   const attached = React.useRef<Track | null>(null)
   React.useEffect(() => {
     const element = video.current
-    if (!element || !featuredTrack || attached.current === featuredTrack) return
+    if (!element || attached.current === featuredTrack) return
+    if (!featuredTrack) {
+      // Nobody with video is featured: drop the old track instead of
+      // leaving a frozen or wrong frame in the floating window.
+      attached.current?.detach(element)
+      attached.current = null
+      return
+    }
     featuredTrack.attach(element)
     attached.current?.detach(element)
     attached.current = featuredTrack
