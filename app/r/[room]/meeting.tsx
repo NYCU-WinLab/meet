@@ -31,6 +31,7 @@ import {
   HandIcon,
   CircleDashedIcon,
   CaptionsIcon,
+  CheckIcon,
   CircleDotIcon,
   EllipsisIcon,
   LinkIcon,
@@ -98,7 +99,7 @@ import {
   useHandQueue,
   useMyHand,
 } from "./raise-hand"
-import { usePip } from "./pip"
+import { PipProvider, usePip } from "./pip"
 
 // One meeting: everyone's camera (or their name when it is off), a shared
 // screen when there is one, and the member's own controls. Camera and
@@ -188,27 +189,37 @@ export function Meeting({
           }}
           className="fixed top-14 right-4 bottom-4 left-4 flex flex-col gap-4 md:top-18 md:flex-row md:gap-0"
         >
-          <RoomAudioRenderer muted={!hearing} />
-          <SummaryListener onSummary={setSummary} />
-          <ModerationListener />
-          <ReactionListener />
-          <LowerHandWhenSpeaking />
-          <Shortcuts />
-          <Reconnecting />
-          {/* A phone shows the open panel instead of the stage; wider screens show both. */}
-          <div
-            className={cn(
-              "relative min-h-0 min-w-0 flex-1 flex-col",
-              open ? "hidden md:flex" : "flex"
-            )}
-          >
-            <Stage />
-            <Captions />
-          </div>
-          <MeetingPanel open={open} summary={summary} />
-          {/* A phone's bar spans the stage, edge to edge. */}
-          <div className="flex md:hidden">
-            <Controls
+          <PipProvider>
+            <RoomAudioRenderer muted={!hearing} />
+            <SummaryListener onSummary={setSummary} />
+            <ModerationListener />
+            <ReactionListener />
+            <LowerHandWhenSpeaking />
+            <Shortcuts />
+            <Reconnecting />
+            {/* A phone shows the open panel instead of the stage; wider screens show both. */}
+            <div
+              className={cn(
+                "relative min-h-0 min-w-0 flex-1 flex-col",
+                open ? "hidden md:flex" : "flex"
+              )}
+            >
+              <Stage />
+              <Captions />
+            </div>
+            <MeetingPanel open={open} summary={summary} />
+            {/* A phone's bar spans the stage, edge to edge. */}
+            <div className="flex md:hidden">
+              <Controls
+                open={open}
+                onToggle={toggle}
+                pending={pending}
+                invite={invite}
+                guest={guest}
+                sound={sound}
+              />
+            </div>
+            <ControlsInCorner
               open={open}
               onToggle={toggle}
               pending={pending}
@@ -216,15 +227,7 @@ export function Meeting({
               guest={guest}
               sound={sound}
             />
-          </div>
-          <ControlsInCorner
-            open={open}
-            onToggle={toggle}
-            pending={pending}
-            invite={invite}
-            guest={guest}
-            sound={sound}
-          />
+          </PipProvider>
         </LiveKitRoom>
       </CaptionsProvider>
     </HostProvider>
@@ -638,7 +641,6 @@ function Controls({
           invite={invite}
           pip={pip}
         />
-        {pip.element}
         <span className="contents max-md:hidden">
           <Divider />
         </span>
@@ -774,10 +776,22 @@ function MoreMenu({
               {stanny.here ? "請小昱宏離開" : "請小昱宏加入"}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem className="max-md:hidden" onClick={pip.toggle}>
-            <PictureInPicture2Icon />
-            {pip.active ? "關閉子母畫面" : "子母畫面"}
-          </DropdownMenuItem>
+          {pip.supported && (
+            <DropdownMenuItem onClick={pip.toggle}>
+              <PictureInPicture2Icon />
+              {pip.active ? "關閉子母畫面" : "子母畫面"}
+            </DropdownMenuItem>
+          )}
+          {pip.auto && (
+            <DropdownMenuItem
+              className="max-md:hidden"
+              closeOnClick={false}
+              onClick={() => pip.auto?.set(!pip.auto.on)}
+            >
+              {pip.auto.on ? <CheckIcon /> : <span className="size-4" />}
+              自動子母畫面
+            </DropdownMenuItem>
+          )}
           {(!guest || invite) && (
             <>
               <DropdownMenuSeparator />
