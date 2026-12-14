@@ -21,7 +21,17 @@ import { cn } from "@/lib/utils"
 // mentions anyone in the room, and links open in a new tab.
 
 /** Who a message can mention: everyone in the room. */
-type Person = { identity: string; name: string }
+type Person = {
+  identity: string
+  /** What the picker shows. */
+  name: string
+  /** What a pick writes after the @; the agent is matched by its identity. */
+  mention: string
+}
+
+/** The lab's assistant joins as agent-<id> with no name of its own. */
+const AGENT_NAME = "小昱宏"
+const isAgent = (identity: string) => identity.startsWith("agent-")
 
 /** Messages from one person within 5 minutes share one header. */
 const RUN_MS = 5 * 60 * 1000
@@ -50,7 +60,7 @@ export function Chat({
         ...new Map(
           participants.map((p) => [
             memberOf(p.identity),
-            { identity: p.identity, name: p.name || p.identity },
+            personOf(p.identity, p.name),
           ])
         ).values(),
       ],
@@ -207,6 +217,13 @@ function chime() {
   } catch {}
 }
 
+function personOf(identity: string, name?: string): Person {
+  if (isAgent(identity))
+    return { identity, name: AGENT_NAME, mention: identity }
+  const shown = name || identity
+  return { identity, name: shown, mention: shown }
+}
+
 type Sender = {
   key: string
   identity: string | null
@@ -284,7 +301,7 @@ type MdNode = {
 // "@王小明" is not read as "@王小"; mine stands out more. Code and links
 // keep their text.
 function remarkMentions(people: Person[], me: string) {
-  const names = [...new Set(people.map((p) => p.name))].sort(
+  const names = [...new Set(people.map((p) => p.mention))].sort(
     (a, b) => b.length - a.length
   )
   const pattern =
@@ -350,7 +367,11 @@ function Composer({
 
   const matches = query
     ? people
-        .filter((p) => p.name.toLowerCase().includes(query.text.toLowerCase()))
+        .filter((p) =>
+          [p.name, p.mention].some((t) =>
+            t.toLowerCase().includes(query.text.toLowerCase())
+          )
+        )
         .slice(0, 6)
     : []
   const open = query !== null && matches.length > 0
@@ -371,8 +392,8 @@ function Composer({
   function pick(person: Person) {
     if (!query) return
     const end = query.start + 1 + query.text.length
-    const next = `${draft.slice(0, query.start)}@${person.name} ${draft.slice(end)}`
-    const position = query.start + person.name.length + 2
+    const next = `${draft.slice(0, query.start)}@${person.mention} ${draft.slice(end)}`
+    const position = query.start + person.mention.length + 2
     caret.current = position
     setDraft(next)
     setQuery(null)
