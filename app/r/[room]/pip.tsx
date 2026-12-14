@@ -123,13 +123,41 @@ function copyStyles(target: Window) {
   target.document.body.className = "bg-background text-foreground"
 }
 
+type Pip = ReturnType<typeof usePipState>
+
+const PipContext = React.createContext<Pip | null>(null)
+
+/** The mini window for the whole meeting: one per room, however many
+ * control bars show its menu item. */
+export function PipProvider({ children }: { children: React.ReactNode }) {
+  const pip = usePipState()
+  return (
+    <PipContext.Provider value={pip}>
+      {children}
+      {pip.element}
+    </PipContext.Provider>
+  )
+}
+
 /** The mini window for the More menu: whether this browser has one, whether
- * it is open, the way to open or close it, the auto-open setting, and the
- * hidden pieces it needs mounted while the meeting lasts. */
+ * it is open, the way to open or close it, and the auto-open setting. */
 export function usePip() {
+  const pip = React.useContext(PipContext)
+  if (!pip) throw new Error("usePip outside PipProvider")
+  return pip
+}
+
+function usePipState() {
   const room = useRoomContext()
   const stage = useMiniStage()
   const canPip = React.useSyncExternalStore(noStore, supported, () => false)
+  // Only a browser without Document PiP floats a video; elsewhere the
+  // hidden element would decode a track nobody sees.
+  const floats = React.useSyncExternalStore(
+    noStore,
+    () => documentPip() === undefined && document.pictureInPictureEnabled,
+    () => false
+  )
   const canAuto = React.useSyncExternalStore(
     noStore,
     () => documentPip() !== undefined && "mediaSession" in navigator,
@@ -199,9 +227,10 @@ export function usePip() {
   // The floating video follows what the mini window would show. The new
   // track goes in before the old one comes out, so the element never loses
   // its stream and Safari keeps it floating.
-  const featuredTrack = hasVideo(stage.featured)
-    ? stage.featured?.publication?.track
-    : undefined
+  const featuredTrack =
+    floats && hasVideo(stage.featured)
+      ? stage.featured?.publication?.track
+      : undefined
   const attached = React.useRef<Track | null>(null)
   React.useEffect(() => {
     const element = video.current
@@ -212,18 +241,15 @@ export function usePip() {
   }, [featuredTrack])
   React.useEffect(() => {
     const element = video.current
-    return () => {
-      if (element) attached.current?.detach(element)
-      attached.current = null
-    }
-  }, [])
-  React.useEffect(() => {
-    const element = video.current
     if (!element) return
     const left = () => setFloating(false)
     element.addEventListener("leavepictureinpicture", left)
-    return () => element.removeEventListener("leavepictureinpicture", left)
-  }, [])
+    return () => {
+      element.removeEventListener("leavepictureinpicture", left)
+      attached.current?.detach(element)
+      attached.current = null
+    }
+  }, [floats])
 
   // With the setting on, Chromium opens the mini window when the tab is
   // hidden mid-call (the enterpictureinpicture media action).
@@ -248,16 +274,18 @@ export function usePip() {
     <>
       {/* Sized like a real tile: adaptive stream picks the video layer
           from the element's size, and a 1px element would get the lowest. */}
-      <video
-        ref={video}
-        muted
-        playsInline
-        autoPlay
-        aria-hidden
-        width={640}
-        height={360}
-        className="pointer-events-none fixed top-0 left-0 -z-10 h-90 w-160 max-w-none opacity-0"
-      />
+      {floats && (
+        <video
+          ref={video}
+          muted
+          playsInline
+          autoPlay
+          aria-hidden
+          width={640}
+          height={360}
+          className="pointer-events-none fixed top-0 left-0 -z-10 h-90 w-160 max-w-none opacity-0"
+        />
+      )}
       {pipWindow &&
         createPortal(
           <MiniWindow
