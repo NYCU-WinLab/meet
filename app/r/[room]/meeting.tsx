@@ -789,7 +789,7 @@ function MoreMenu({
               onClick={() => pip.auto?.set(!pip.auto.on)}
             >
               {pip.auto.on ? <CheckIcon /> : <span className="size-4" />}
-              切換分頁時自動開子母畫面
+              自動子母畫面
             </DropdownMenuItem>
           )}
           {(!guest || invite) && (
