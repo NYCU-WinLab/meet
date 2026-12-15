@@ -36,12 +36,17 @@ export async function POST(request: Request) {
   const roomName = event.room?.name ?? event.egressInfo?.roomName ?? ""
   // Another service's room is not a meeting: not counted on the dashboard,
   // never recorded. A portal chat call goes on to portal as LiveKit sent
-  // it, still signed, so portal checks it itself (the call card).
+  // it, still signed, so portal checks it itself (the call card). Portal
+  // answers 502 for a few seconds on every deploy: pass the failure on, and
+  // LiveKit sends the event again (4 more times, waiting longer each time).
   if (isOtherServiceRoom(roomName)) {
     if (isCallRoom(roomName))
-      await forwardCallEvent(body, authorization).catch((error) =>
+      try {
+        await forwardCallEvent(body, authorization)
+      } catch (error) {
         emitErrorLog(error, { room: roomName, step: "forward call event" })
-      )
+        return new Response(null, { status: 502 })
+      }
     return new Response(null, { status: 204 })
   }
   await recordEvent(event).catch(() => {})
