@@ -74,7 +74,7 @@ function CallTile({
   name: string
   /** The video element, or nothing when the camera is off. */
   video?: React.ReactNode
-  /** A shared screen: shown whole, named "<name> 的螢幕", no ring. */
+  /** A shared screen: shown whole, named after its owner, no ring. */
   screen?: boolean
   speaking?: boolean
   micOff?: boolean
