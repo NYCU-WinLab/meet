@@ -251,7 +251,7 @@ export async function memberAvatar(username: string): Promise<Avatar | null> {
  * calls with LiveKit every 10 seconds.
  */
 export async function forwardCallEvent(body: string, authorization: string) {
-  const base = process.env.PORTAL_URL ?? "https://portal.winlab.tw"
+  const base = process.env.PORTAL_URL || "https://portal.winlab.tw"
   const response = await fetch(`${base}/api/chat/calls/webhook`, {
     method: "POST",
     headers: { authorization, "content-type": "application/webhook+json" },
