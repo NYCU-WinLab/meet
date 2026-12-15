@@ -160,7 +160,9 @@ export function parseMetadata(raw: string): RoomMetadata {
 /** Every open room with who is in it, newest first. */
 export async function listRooms(): Promise<RoomSummary[]> {
   const lk = api()
-  const rooms = await lk.room.listRooms()
+  const rooms = (await lk.room.listRooms()).filter(
+    (room) => !isOtherServiceRoom(room.name)
+  )
   const summaries = await Promise.all(
     rooms.map(async (room) => {
       const participants = await lk.room.listParticipants(room.name)
@@ -242,10 +244,17 @@ export async function memberCount(name: string) {
   return participants.filter(isMember).length
 }
 
-/** Starts the room's recording unless one is already running. */
+/** A portal chat call (portal /chat): `call_<id>`. The "_" keeps it outside
+ * meet's own room names, so no meet link or action can reach it. */
+export const isCallRoom = (name: string) => name.startsWith("call_")
+
 /** A room another service opened on the same LiveKit server: a private
- * Stanny call (portal /stanny). Meet never records it or joins it. */
-export const isOtherServiceRoom = (name: string) => name.startsWith("stanny-")
+ * Stanny call (portal /stanny), a portal chat call, or a load test
+ * (`test-`). Meet never lists, counts, records, summarises or joins it. */
+export const isOtherServiceRoom = (name: string) =>
+  name.startsWith("stanny-") || name.startsWith("test-") || isCallRoom(name)
+
+/** Starts the room's recording unless one is already running. */
 
 export async function startRecording(name: string, rawMetadata: string) {
   const lk = api()
@@ -266,9 +275,11 @@ export async function getRoom(name: string) {
   return room ?? null
 }
 
-/** How many rooms are open now, with or without anyone in them. */
+/** How many meet rooms are open now, with or without anyone in them.
+ * Other services' rooms are never recorded, so they take no place. */
 export async function openRoomCount() {
-  return (await api().room.listRooms()).length
+  const rooms = await api().room.listRooms()
+  return rooms.filter((room) => !isOtherServiceRoom(room.name)).length
 }
 
 /** How many recordings are running right now. */

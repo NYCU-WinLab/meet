@@ -242,3 +242,21 @@ export async function memberAvatar(username: string): Promise<Avatar | null> {
     return null
   }
 }
+
+/**
+ * Hands one LiveKit webhook about a portal chat call (room `call_<id>`) to
+ * portal, body and signature untouched: LiveKit's one webhook URL is
+ * meet's. Portal checks the signature with the same LiveKit key. Gives up
+ * after 5 seconds so LiveKit is never kept waiting; portal also checks the
+ * room itself when a member asks.
+ */
+export async function forwardCallEvent(body: string, authorization: string) {
+  const base = process.env.PORTAL_URL ?? "https://portal.winlab.tw"
+  const response = await fetch(`${base}/api/chat/calls/webhook`, {
+    method: "POST",
+    headers: { authorization, "content-type": "application/webhook+json" },
+    body,
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!response.ok) throw new Error(`portal ${response.status}`)
+}
