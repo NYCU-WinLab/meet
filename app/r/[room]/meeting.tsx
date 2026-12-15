@@ -43,7 +43,6 @@ import {
   PinIcon,
   PictureInPicture2Icon,
   PinOffIcon,
-  SignalLowIcon,
   SwitchCameraIcon,
   UserPlusIcon,
   VideoIcon,
@@ -56,6 +55,17 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import { toast } from "sonner"
 
+import {
+  CallBadge,
+  CallControl,
+  CallControls,
+  CallDivider,
+  CallGrid,
+  CallLeave,
+  CallMicLevel,
+  CallTile,
+  callVideoClass,
+} from "@/components/call"
 import { Chat, OPEN_CHAT_EVENT } from "@/components/chat"
 import { Markdown } from "@/components/markdown"
 import { Button } from "@/components/ui/button"
@@ -70,7 +80,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Toggle } from "@/components/ui/toggle"
 import {
   Tooltip,
   TooltipContent,
@@ -90,7 +99,6 @@ import {
   useStannyPanel,
 } from "./stanny"
 import { HostProvider, ModerationListener, TileModeration } from "./host"
-import { useLevel } from "./level"
 import type { MediaChoices } from "./lobby"
 import { ReactionListener, ReactionPicker, TileReactions } from "./reactions"
 import {
@@ -282,20 +290,8 @@ function Stage() {
     )
   }
 
-  // A phone held upright stacks the tiles; a wide screen lays them side by
-  // side.
-  const columns =
-    tracks.length <= 1
-      ? "grid-cols-1"
-      : tracks.length <= 2
-        ? "grid-cols-1 landscape:grid-cols-2"
-        : tracks.length <= 4
-          ? "grid-cols-2"
-          : tracks.length <= 9
-            ? "grid-cols-2 landscape:grid-cols-3"
-            : "grid-cols-2 landscape:grid-cols-4"
   return (
-    <div className={cn("grid min-h-0 flex-1 auto-rows-fr gap-4", columns)}>
+    <CallGrid count={tracks.length}>
       {tracks.map((trackRef) => (
         <Tile
           key={tileKey(trackRef)}
@@ -303,7 +299,7 @@ function Stage() {
           onPin={() => pin(trackRef)}
         />
       ))}
-    </div>
+    </CallGrid>
   )
 }
 
@@ -411,10 +407,7 @@ function Filmstrip({
           )}
         />
       </div>
-      {/* A scroller clips on every side; the padding keeps the speaking
-          ring around each tile visible, the negative margin keeps the
-          tiles where they were. */}
-      <div className="-m-1 flex gap-4 overflow-x-auto p-1 group-data-[hidden]/strip:hidden">
+      <div className="flex gap-4 overflow-x-auto group-data-[hidden]/strip:hidden">
         {children(
           cn("aspect-video h-(--strip) shrink-0", dragging && "transition-none")
         )}
@@ -452,59 +445,55 @@ function Tile({
     trackRef.publication.track !== undefined &&
     !trackRef.publication.isMuted
   const name = participant.name || participant.identity
+  const { quality } = useConnectionQualityIndicator({ participant })
   const queue = useHandQueue()
 
   return (
-    <div
-      className={cn(
-        // Concentric corners: the tile is rounded-menu, its chips are
-        // rounded-control and sit 4px in, like rows in a menu.
-        "relative overflow-hidden rounded-menu bg-muted transition-all duration-state",
-        !screen && "min-h-0",
-        speaking && !screen && "ring-2 ring-primary",
-        className
-      )}
-    >
-      {hasVideo ? (
-        <VideoTrack
-          trackRef={trackRef}
+    <CallTile
+      name={name}
+      screen={screen}
+      speaking={speaking}
+      micOff={micMuted}
+      // So a frozen picture or broken voice has a visible cause.
+      weak={
+        quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost
+      }
+      className={className}
+      video={
+        hasVideo ? (
+          <VideoTrack
+            trackRef={trackRef}
+            className={callVideoClass({
+              screen,
+              mirrored: participant.isLocal,
+            })}
+          />
+        ) : undefined
+      }
+      action={
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={pinned ? "取消釘選" : "釘選"}
+          aria-pressed={pinned}
+          onClick={onPin}
           className={cn(
-            "absolute inset-0 size-full",
-            screen ? "object-contain" : "object-cover",
-            participant.isLocal && !screen && "-scale-x-100"
+            "bg-overlay backdrop-blur-md",
+            !pinned && "text-muted-foreground"
           )}
-        />
-      ) : (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className="flex size-16 items-center justify-center rounded-full bg-primary text-title font-medium text-primary-foreground">
-            {name.slice(0, 1)}
-          </span>
-        </div>
+        >
+          {pinned ? <PinOffIcon /> : <PinIcon />}
+        </Button>
+      }
+    >
+      {!screen && (
+        <>
+          <TileReactions identity={participant.identity} />
+          <TileHand identity={participant.identity} queue={queue} />
+          <TileModeration participant={participant} />
+        </>
       )}
-      <div className="absolute right-1 bottom-1 left-1 flex w-fit max-w-full items-center gap-2 rounded-control bg-overlay px-3 py-1 backdrop-blur-md">
-        <span className="truncate">{screen ? `${name} 的螢幕` : name}</span>
-        {!screen && micMuted && (
-          <MicOffIcon aria-label="麥克風已關" className="size-4 shrink-0" />
-        )}
-        {!screen && <WeakSignal participant={participant} />}
-      </div>
-      {!screen && <TileReactions identity={participant.identity} />}
-      {!screen && <TileHand identity={participant.identity} queue={queue} />}
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={pinned ? "取消釘選" : "釘選"}
-        aria-pressed={pinned}
-        onClick={onPin}
-        className={cn(
-          "absolute top-1 right-1 bg-overlay backdrop-blur-md",
-          !pinned && "text-muted-foreground"
-        )}
-      >
-        {pinned ? <PinOffIcon /> : <PinIcon />}
-      </Button>
-      {!screen && <TileModeration participant={participant} />}
-    </div>
+    </CallTile>
   )
 }
 
@@ -575,13 +564,11 @@ function Controls({
     <TooltipProvider>
       {/* On a phone the bar's ends line up with the stage's edges and the
           controls share what is left; 7 of them still fit 320px. */}
-      <div className="flex items-center gap-1 max-md:w-full max-md:justify-between md:gap-3">
+      <CallControls>
         <RecordingState />
-        <span className="contents max-md:hidden">
-          <Divider />
-        </span>
+        <CallDivider />
         <span className="relative">
-          <Control
+          <CallControl
             label={`${isMicrophoneEnabled ? "關麥克風" : "開麥克風"}（${MOD}D）`}
             variant="alert"
             pressed={isMicrophoneEnabled}
@@ -590,8 +577,8 @@ function Controls({
             offIcon={<MicOffIcon />}
           >
             <MicIcon />
-          </Control>
-          <MicLevel
+          </CallControl>
+          <CallMicLevel
             track={
               isMicrophoneEnabled
                 ? microphoneTrack?.track?.mediaStreamTrack
@@ -599,7 +586,7 @@ function Controls({
             }
           />
         </span>
-        <Control
+        <CallControl
           label={`${isCameraEnabled ? "關鏡頭" : "開鏡頭"}（${MOD}E）`}
           variant="alert"
           pressed={isCameraEnabled}
@@ -608,21 +595,21 @@ function Controls({
           offIcon={<VideoOffIcon />}
         >
           <VideoIcon />
-        </Control>
+        </CallControl>
         {/* A phone cannot share its screen from a browser; its More menu
             offers it where it can. */}
         <span className="contents max-md:hidden">
-          <Control
+          <CallControl
             label={isScreenShareEnabled ? "停止分享螢幕" : "分享螢幕"}
             pressed={isScreenShareEnabled}
             pending={screen.pending}
             onClick={() => screen.toggle()}
           >
             <MonitorUpIcon />
-          </Control>
+          </CallControl>
         </span>
         <ReactionPicker />
-        <Control
+        <CallControl
           label={
             (open ? "收起摘要與聊天" : "摘要與聊天") +
             (pending > 0 ? `，未討論 ${pending}` : "")
@@ -632,7 +619,7 @@ function Controls({
           onClick={onToggle}
         >
           <MessagesSquareIcon />
-        </Control>
+        </CallControl>
         <MoreMenu
           sharing={isScreenShareEnabled}
           onShare={() => screen.toggle()}
@@ -641,25 +628,11 @@ function Controls({
           invite={invite}
           pip={pip}
         />
-        <span className="contents max-md:hidden">
-          <Divider />
-        </span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="destructive"
-                size="icon"
-                aria-label="離開會議"
-                onClick={() => room.disconnect()}
-              />
-            }
-          >
-            <LogOutIcon />
-          </TooltipTrigger>
-          <TooltipContent>離開會議</TooltipContent>
-        </Tooltip>
-      </div>
+        <CallDivider />
+        <CallLeave label="離開會議" onClick={() => room.disconnect()}>
+          <LogOutIcon />
+        </CallLeave>
+      </CallControls>
     </TooltipProvider>
   )
 }
@@ -906,24 +879,6 @@ function Reconnecting() {
   )
 }
 
-// A mark on a tile whose connection is poor, so a frozen picture or broken
-// voice has a visible cause.
-function WeakSignal({
-  participant,
-}: {
-  participant: TrackReferenceOrPlaceholder["participant"]
-}) {
-  const { quality } = useConnectionQualityIndicator({ participant })
-  if (quality !== ConnectionQuality.Poor && quality !== ConnectionQuality.Lost)
-    return null
-  return (
-    <SignalLowIcon
-      aria-label="連線不穩"
-      className="size-4 shrink-0 text-destructive"
-    />
-  )
-}
-
 // Whether the room is being recorded. The recorder joins a few seconds after
 // the first member, so a room is only called unrecorded after a grace.
 const RECORDING_GRACE_MS = 20_000
@@ -971,107 +926,6 @@ function RecordingState() {
             : "錄影機加入中"}
       </TooltipContent>
     </Tooltip>
-  )
-}
-
-const Divider = () => (
-  <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-border" />
-)
-
-// One control in the bar: a toggle whose fill and icon say its state, with
-// a tip that names what pressing it does.
-function Control({
-  label,
-  pressed,
-  variant,
-  pending,
-  badge,
-  onClick,
-  offIcon,
-  children,
-}: {
-  label: string
-  pressed: boolean
-  /** "alert" for a device: off is what stands out. */
-  variant?: "default" | "alert"
-  pending?: boolean
-  /** A count in the corner, e.g. agenda items left; 0 hides it. */
-  badge?: number
-  onClick: () => void
-  /** The icon while off, when the two states have their own. */
-  offIcon?: React.ReactNode
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Toggle
-            variant={variant}
-            pressed={pressed}
-            aria-label={label}
-            disabled={pending}
-            onPressedChange={() => onClick()}
-            offIcon={offIcon}
-            className={badge === undefined ? undefined : "relative"}
-          />
-        }
-      >
-        {children}
-        {badge !== undefined && (
-          <CountBadge count={badge} className="absolute -top-2 -right-2" />
-        )}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-// A count that grows in and shrinks out. It keeps the last number while it
-// leaves, so the digit does not vanish before the dot does.
-function CountBadge({
-  count,
-  label,
-  className,
-}: {
-  count: number
-  /** Read aloud instead of the bare number. */
-  label?: string
-  className?: string
-}) {
-  const [shown, setShown] = React.useState(count)
-  if (count > 0 && count !== shown) setShown(count)
-  return (
-    <span
-      aria-hidden={label === undefined || count === 0}
-      aria-label={count > 0 ? label : undefined}
-      className={cn(
-        "flex size-5 items-center justify-center rounded-full bg-destructive text-primary-foreground tabular-nums transition-all duration-state motion-reduce:scale-100",
-        count === 0 && "scale-0 opacity-0",
-        className
-      )}
-    >
-      {shown}
-    </span>
-  )
-}
-
-// The member's own voice, as a tint that rises inside the microphone
-// control: proof the right microphone is picked up, without asking anyone.
-function MicLevel({ track }: { track?: MediaStreamTrack }) {
-  const bar = React.useRef<HTMLSpanElement>(null)
-  useLevel(track, bar, "y")
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute inset-0 overflow-hidden rounded-control"
-    >
-      <span
-        ref={bar}
-        data-slot="mic-level"
-        className="absolute inset-0 origin-bottom scale-y-0 bg-primary/25"
-      />
-    </span>
   )
 }
 
@@ -1376,7 +1230,7 @@ function PanelTabs({
           )}
           <TabsTrigger value="chat">
             聊天
-            <CountBadge
+            <CallBadge
               count={unread}
               label={`${unread} 則未讀`}
               className={unread === 0 ? "-ml-7" : undefined}

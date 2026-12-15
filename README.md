@@ -113,6 +113,39 @@ meet~<room>~<time>~<group>~<opener>~<booking>~<until>~<title>.mp4
 
 An id outside `[A-Za-z0-9._-]{1,64}` is written as empty, never refused. A booked room that empties closes after 10 minutes and opens again when members come back, so one booking can leave several files; the uploader holds them until an hour after `until` and joins them into one recording. The uploader maps these to the helper's trigger variables (`MEET_ROOM`, `START_TIME`, `GROUP_NAME`, `PERSON`, `BOOKING_REQUEST_ID`, `SUBJECT`); that contract is documented in winlab-helper.
 
+## Capacity
+
+One LiveKit server (2 vCPU, 2 GB) carries every room: meet's own, portal's calls in chat and Stanny. Load test on that server, 2026-12-15, `lk load-test` with simulcast on, one join a second, 40 s a step, nobody else on it:
+
+| Cameras | Viewers | CPU p50 | CPU max | CPU max while joining | Packet loss | Sent |
+|---|---|---|---|---|---|---|
+| 4 | 4 | 8% | 24% | 37% | 0% | 4.6 Mbps |
+| 8 | 8 | 17% | 36% | 51% | 0% | 14.2 Mbps |
+| 12 | 12 | 26% | 42% | 69% | 0% | 30.7 Mbps |
+| 8 | 24 | 37% | 48% | 80% | 0.002% | 35.4 Mbps |
+| 12 | 24 | stopped | stopped | 84% | not measured | not measured |
+| 0 (8 microphones) | 40 | 32% | 43% | 62% | 0% | 4.7 Mbps |
+
+People joining cost more than people talking: 24 joins at five a second reached 82% with only 8 cameras. Each step ran once, so read the numbers as a size, not a promise. LiveKit's own figures are for 16 cores ([benchmark](https://docs.livekit.io/transport/self-hosting/benchmark/)).
+
+A call in portal's chat therefore stops at 24 people and 8 cameras (`CALL_MAX_PEOPLE` and `CALL_CAMERA_LIMIT` in portal). Meet's rooms stop at 50 people and have no camera limit, so a full one with many cameras can pass what this server holds.
+
+Add a second machine when any of these shows up:
+
+- CPU stays above 70%
+- Packet loss goes above 2%
+- A third recording has to run at once (this one is the egress machine's limit, so add an egress machine)
+- More than 20 people are often on video at once, all rooms together
+
+A room has to fit on one machine ([multi-node routing](https://docs.livekit.io/transport/self-hosting/distributed/)), so a second machine means more rooms at once, not a bigger room. For a bigger room, give the machine more cores.
+
+A second machine takes:
+
+1. A public address, with the media port and TCP fallback open, and its own `node_ip`.
+2. The same LiveKit version, API key and webhook, and the first machine's Redis as `redis.address`. Sharing Redis is what joins the two; new rooms then go to either.
+3. A proxy in front of both for `LIVEKIT_URL`. Either machine can take a client's signalling for a room on the other.
+4. Its own TURN name and certificate, or TURN stays on the first machine only.
+
 ## Develop
 
 ```sh
