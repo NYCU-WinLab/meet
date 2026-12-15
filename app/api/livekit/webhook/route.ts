@@ -1,12 +1,14 @@
 import { announceChange } from "@/lib/actions/changes"
 import { recordEvent } from "@/lib/actions/events"
 import {
+  isCallRoom,
   isOtherServiceRoom,
   memberCount,
   receiveWebhook,
   startRecording,
 } from "@/lib/livekit"
 import { emitErrorLog } from "@/lib/otel"
+import { forwardCallEvent } from "@/lib/portal"
 
 // The LiveKit server posts here when a room opens or closes and when
 // someone joins or leaves, and when a recording starts or ends, signed with
@@ -25,10 +27,22 @@ export async function POST(request: Request) {
   const authorization = request.headers.get("authorization")
   if (!authorization) return new Response(null, { status: 401 })
   let event
+  const body = await request.text()
   try {
-    event = await receiveWebhook(await request.text(), authorization)
+    event = await receiveWebhook(body, authorization)
   } catch {
     return new Response(null, { status: 401 })
+  }
+  const roomName = event.room?.name ?? event.egressInfo?.roomName ?? ""
+  // Another service's room is not a meeting: not counted on the dashboard,
+  // never recorded. A portal chat call goes on to portal as LiveKit sent
+  // it, still signed, so portal checks it itself (the call card).
+  if (isOtherServiceRoom(roomName)) {
+    if (isCallRoom(roomName))
+      await forwardCallEvent(body, authorization).catch((error) =>
+        emitErrorLog(error, { room: roomName, step: "forward call event" })
+      )
+    return new Response(null, { status: 204 })
   }
   await recordEvent(event).catch(() => {})
   // The recording starts with the first member (one person recording alone
@@ -37,7 +51,6 @@ export async function POST(request: Request) {
   if (
     event.event === "participant_joined" &&
     event.room &&
-    !isOtherServiceRoom(event.room.name) &&
     !event.participant?.kind
   ) {
     const room = event.room

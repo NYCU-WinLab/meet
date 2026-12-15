@@ -10,6 +10,7 @@ import {
   createRoom,
   deleteRoom,
   getRoom,
+  isOtherServiceRoom,
   joinToken,
   listRooms as listLiveKitRooms,
   MODERATIONS,
@@ -28,6 +29,9 @@ import { deviceIdentity, memberOf } from "@/lib/participants"
 export const roomName = z
   .string()
   .regex(/^[a-z0-9]{3,32}(?:-[a-z0-9]{3,32})*$/, "沒有這個會議室")
+  // Another service's room (a Stanny call, a load test) is not a meeting:
+  // no member joins, ends, moderates or invites a guest into it from here.
+  .refine((name) => !isOtherServiceRoom(name), "沒有這個會議室")
 
 const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
 function newRoomName() {
