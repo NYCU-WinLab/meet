@@ -128,7 +128,7 @@ One LiveKit server (2 vCPU, 2 GB) carries every room: meet's own, portal's calls
 
 People joining cost more than people talking: 24 joins at five a second reached 82% with only 8 cameras. Each step ran once, so read the numbers as a size, not a promise. LiveKit's own figures are for 16 cores ([benchmark](https://docs.livekit.io/transport/self-hosting/benchmark/)).
 
-A call in portal's chat therefore stops at 24 people and 8 cameras (`CALL_MAX_PEOPLE` and `CALL_CAMERA_LIMIT` in portal). Meet's rooms have no limit.
+A call in portal's chat therefore stops at 24 people and 8 cameras (`CALL_MAX_PEOPLE` and `CALL_CAMERA_LIMIT` in portal). Meet's rooms stop at 50 people and have no camera limit, so a full one with many cameras can pass what this server holds.
 
 Add a second machine when any of these shows up:
 
