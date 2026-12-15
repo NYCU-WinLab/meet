@@ -13,6 +13,7 @@ import {
 import { MicIcon, MicOffIcon, VideoIcon, VideoOffIcon } from "lucide-react"
 import * as React from "react"
 
+import { useMicLevel } from "@/components/call"
 import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
 import {
@@ -24,7 +25,6 @@ import {
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 
-import { useLevel } from "./level"
 import { Meeting } from "./meeting"
 
 /** What the member chose before going in. */
@@ -211,7 +211,7 @@ function Preview({ track }: { track?: LocalVideoTrack }) {
 // before anyone has to say "can you hear me".
 function Level({ track }: { track?: LocalAudioTrack }) {
   const bar = React.useRef<HTMLDivElement>(null)
-  useLevel(track?.mediaStreamTrack, bar, "x")
+  useMicLevel(track?.mediaStreamTrack, bar, "x")
   return (
     <div
       aria-hidden
