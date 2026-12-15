@@ -96,7 +96,6 @@ function CallTile({
         // rounded-control and sit 4px in, like rows in a menu.
         "relative overflow-hidden rounded-menu bg-muted transition-all duration-state",
         !screen && "min-h-0",
-        speaking && !screen && "ring-2 ring-primary",
         className
       )}
     >
@@ -121,6 +120,19 @@ function CallTile({
         {chip}
       </div>
       {children}
+      {/* Drawn inside the tile and over the video: a ring outside it is cut
+          off by whatever scrolls or clips around the grid. */}
+      {!screen && (
+        <span
+          aria-hidden
+          data-slot="call-speaking"
+          data-speaking={speaking}
+          className={cn(
+            "pointer-events-none absolute inset-0 rounded-menu ring-2 ring-primary transition-opacity duration-state ring-inset",
+            !speaking && "opacity-0"
+          )}
+        />
+      )}
       {action && <div className="absolute top-1 right-1">{action}</div>}
     </div>
   )

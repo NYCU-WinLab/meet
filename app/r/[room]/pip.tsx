@@ -420,7 +420,6 @@ function MiniTile({
       className={cn(
         "relative overflow-hidden bg-muted transition-all duration-state",
         small ? "rounded-control" : "rounded-menu",
-        speaking && !screen && "ring-2 ring-primary",
         className
       )}
     >
@@ -455,6 +454,16 @@ function MiniTile({
       >
         <span className="truncate">{screen ? `${name} 的螢幕` : name}</span>
       </div>
+      {/* Inside the tile, as in components/call.tsx: nothing can cut it off. */}
+      {speaking && !screen && (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 ring-2 ring-primary ring-inset",
+            small ? "rounded-control" : "rounded-menu"
+          )}
+        />
+      )}
     </div>
   )
 }

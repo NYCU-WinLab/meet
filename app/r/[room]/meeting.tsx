@@ -407,10 +407,7 @@ function Filmstrip({
           )}
         />
       </div>
-      {/* A scroller clips on every side; the padding keeps the speaking
-          ring around each tile visible, the negative margin keeps the
-          tiles where they were. */}
-      <div className="-m-1 flex gap-4 overflow-x-auto p-1 group-data-[hidden]/strip:hidden">
+      <div className="flex gap-4 overflow-x-auto group-data-[hidden]/strip:hidden">
         {children(
           cn("aspect-video h-(--strip) shrink-0", dragging && "transition-none")
         )}
