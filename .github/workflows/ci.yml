@@ -24,6 +24,7 @@ jobs:
     if: ${{ !cancelled() && needs.built.outputs.hit != 'true' }}
     runs-on: ubuntu-latest
     steps:
+      - run: exit 1 # negative test: promote must not run
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
