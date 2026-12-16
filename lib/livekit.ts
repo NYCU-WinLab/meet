@@ -7,6 +7,7 @@ import {
   AccessToken,
   AgentDispatchClient,
   DataPacket_Kind,
+  EgressStatus,
   LiveKitAPI,
   TrackSource,
   WebhookReceiver,
@@ -265,6 +266,20 @@ const record = (name: string, metadata: RoomMetadata) =>
     { layout: "grid" }
   )
 
+/** Saving a file takes minutes at most. A machine that died while saving
+ * leaves its recording listed as ending for good: it holds no recorder. */
+const SAVING_MS = 10 * 60 * 1000
+
+/** Every recording that holds a recorder, meet's and the calls'. */
+async function recordersInUse() {
+  const list = await api().egress.listEgress({ active: true })
+  return list.filter(
+    (e) =>
+      e.status !== EgressStatus.EGRESS_ENDING ||
+      Date.now() - Number(e.updatedAt / BigInt(1e6)) < SAVING_MS
+  )
+}
+
 /** Meetings waiting for a recorder, so a second webhook does not start a
  * second recording meanwhile. */
 const waiting = new Set<string>()
@@ -277,7 +292,7 @@ export async function startRecording(name: string, rawMetadata: string) {
   waiting.add(name)
   try {
     const { egress } = api()
-    let active = await egress.listEgress({ active: true })
+    let active = await recordersInUse()
     if (active.some((e) => e.roomName === name)) return false
     const call = active.find((e) => isCallRoom(e.roomName))
     if (call && active.length >= RECORDERS) {
@@ -285,7 +300,7 @@ export async function startRecording(name: string, rawMetadata: string) {
       // The machine is free once the call's file is written.
       for (let i = 0; i < 60 && active.length >= RECORDERS; i++) {
         await new Promise((resolve) => setTimeout(resolve, 1000))
-        active = await egress.listEgress({ active: true })
+        active = await recordersInUse()
       }
     }
     await record(name, parseMetadata(rawMetadata))
@@ -302,7 +317,7 @@ export async function startCallRecording(
   name: string,
   title: string
 ): Promise<{ egress: string } | "busy" | "saving"> {
-  const active = await api().egress.listEgress({ active: true })
+  const active = await recordersInUse()
   if (active.some((e) => e.roomName === name)) return "saving"
   const calls = active.filter((e) => isCallRoom(e.roomName)).length
   if ((await openRoomCount()) + calls >= RECORDERS) return "busy"
@@ -324,7 +339,7 @@ export async function openRoomCount() {
 
 /** How many meetings are being recorded right now. */
 export async function activeRecordings() {
-  const list = await api().egress.listEgress({ active: true })
+  const list = await recordersInUse()
   return list.filter((e) => !isOtherServiceRoom(e.roomName)).length
 }
 

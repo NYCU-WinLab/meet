@@ -1,7 +1,12 @@
 import { beforeEach, expect, mock, test } from "bun:test"
 
 // Two recorders, shared by meetings and portal's chat calls: meetings win.
-let active: { egressId: string; roomName: string }[] = []
+let active: {
+  egressId: string
+  roomName: string
+  status?: number
+  updatedAt?: bigint
+}[] = []
 let rooms: string[] = []
 const stopped: string[] = []
 const started: { room: string; path: string }[] = []
@@ -74,4 +79,18 @@ test("a meeting leaves a call alone while a recorder is free", async () => {
   active = [on("call_1")]
   expect(await startRecording("mnp-qrs-tuv", "{}")).toBe(true)
   expect(stopped).toEqual([])
+})
+
+test("a recording left behind by a dead machine holds no recorder", async () => {
+  rooms = ["abc-def-ghk", "call_1"]
+  const at = (minutes: number) => BigInt(Date.now() - minutes * 60_000)
+  const ending = (minutes: number) => ({
+    ...on("call_2"),
+    status: sdk.EgressStatus.EGRESS_ENDING,
+    updatedAt: at(minutes) * BigInt(1e6),
+  })
+  active = [on("abc-def-ghk"), ending(1)]
+  expect(await startCallRecording("call_1", "x")).toBe("busy")
+  active = [on("abc-def-ghk"), ending(11)]
+  expect(await startCallRecording("call_1", "x")).not.toBe("busy")
 })
