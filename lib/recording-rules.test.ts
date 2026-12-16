@@ -46,7 +46,7 @@ test("one idle person (2026-12-15) is warned, then the recording stops", () => {
     do: "stop",
     reason: "quiet",
   })
-  // Someone speaks, or presses 繼續錄影, after the warning.
+  // Someone speaks, or presses "keep recording", after the warning.
   expect(judge(facts(60, { activeAt: at(58), warning }), limits)).toEqual({
     do: "clear",
   })

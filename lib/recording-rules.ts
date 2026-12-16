@@ -49,7 +49,7 @@ export type Facts = {
   startedAt: number
   /** Since when no member has been in the room; null while one is. */
   emptySince: number | null
-  /** The last speech, shared screen or 繼續錄影; null when nobody can tell
+  /** The last speech, shared screen or press of "keep recording"; null when nobody can tell
    * (the summary service is down), and then quiet never stops anything. */
   activeAt: number | null
   /** The warning the room is showing, if any. */

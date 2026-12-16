@@ -123,7 +123,7 @@ test("people talking, or sharing without a word, are not cut", async () => {
   expect(notice()).toBeNull()
 })
 
-test("pressing 繼續錄影 gives the meeting its quiet time again", async () => {
+test("pressing keep recording gives the meeting its quiet time again", async () => {
   await pass(17)
   expect(notice()).toMatchObject({ state: "warning" })
   expect(await keepRecording(room!.name, room!.metadata)).toEqual({

@@ -29,26 +29,11 @@ const length = (minutes: number) =>
 function words({ state, reason, at, minutes }: RecordingNotice) {
   if (state === "warning")
     return reason === "max"
-      ? {
-          title: `錄影 ${clock(at)} 會停止`,
-          description: `一段錄影最長 ${length(minutes)}`,
-        }
-      : {
-          title: `錄影 ${clock(at)} 會停止`,
-          description: `已經 ${length(minutes)}沒有人說話，有人說話就會繼續錄`,
-        }
-  const kept = "，已錄的部分會保留"
-  if (reason === "max")
-    return {
-      title: "錄影已停止",
-      description: `一段錄影最長 ${length(minutes)}${kept}`,
-    }
-  if (reason === "empty")
-    return { title: "錄影已停止", description: `會議室沒有人${kept}` }
-  return {
-    title: "錄影已停止",
-    description: `太久沒有人說話${kept}。有人說話會再開始錄`,
-  }
+      ? `錄影快滿 ${length(minutes)}，${clock(at)} 停止`
+      : `${length(minutes)}沒人說話，錄影 ${clock(at)} 停止`
+  if (reason === "max") return `錄影滿 ${length(minutes)}，已停止`
+  if (reason === "empty") return "會議室沒人，錄影已停止"
+  return "太久沒人說話，錄影已停止"
 }
 
 export function RecordingNoticeListener({ guest }: { guest: boolean }) {
@@ -63,7 +48,6 @@ export function RecordingNoticeListener({ guest }: { guest: boolean }) {
   React.useEffect(() => {
     if (!key) return
     const notice = JSON.parse(key) as RecordingNotice
-    const { title, description } = words(notice)
     const keep = async () => {
       const result = await keepRecordingInRoom(room)
       if (!result.ok) toast.error(result.error)
@@ -72,9 +56,8 @@ export function RecordingNoticeListener({ guest }: { guest: boolean }) {
     // guest has no account to ask with.
     const canKeep =
       !guest && !(notice.state === "warning" && notice.reason === "max")
-    toast(title, {
+    toast(words(notice), {
       id: TOAST,
-      description,
       duration: Infinity,
       action: canKeep
         ? {

@@ -26,7 +26,7 @@ type Watched = {
   heardAt: number
   /** The last time a member was sharing a screen. */
   sharedAt: number
-  /** When someone pressed 繼續錄影. */
+  /** When someone pressed "keep recording". */
   keptAt: number
   emptySince: number | null
 }
