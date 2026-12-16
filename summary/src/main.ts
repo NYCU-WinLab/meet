@@ -32,7 +32,7 @@ import {
 import { CHAT_TOPIC } from "./chat.js"
 import { RoomMics } from "./room-mic.js"
 import { transcribeChunk } from "./transcribe.js"
-import { keepSummary, keptSummary } from "./usage.js"
+import { keepSummary, keptSummary, reportActivity } from "./usage.js"
 
 const url = need("LIVEKIT_URL")
 const apiKey = need("LIVEKIT_API_KEY")
@@ -49,6 +49,8 @@ const labWords = (process.env.SUMMARY_GLOSSARY ?? "")
   .split(/[,，、\n]/)
   .map((word) => word.trim())
   .filter(Boolean)
+/** How often meet hears when someone last spoke. */
+const ACTIVITY_MS = 30_000
 /** How many lines a meeting may go on without a kind. */
 const UNDECIDED_LINES = 60
 /** The most lines one rewrite reads; a backlog is folded in batch by batch. */
@@ -96,6 +98,9 @@ type Meeting = {
   summarizing: boolean
   /** Microphones found to be shared by several people in one room. */
   roomMics: RoomMics
+  /** When a member last spoke, wrote in the chat or played sound in a share. A
+   * chunk transcribe failed on counts too: nobody knows it was silence. */
+  heardAt: number
   /** Chunks sent to transcribe whose lines have not come back. */
   pending: number
   /** The service left; the final summary replaces the running one. */
@@ -271,6 +276,7 @@ async function join(name: string, metadata: string) {
     summary: initial(agenda, kind),
     summarizing: false,
     roomMics: new RoomMics(),
+    heardAt: Date.now(),
     pending: 0,
     closed: false,
     timer: setInterval(() => void refresh(meeting), summaryMs),
@@ -315,6 +321,8 @@ async function join(name: string, metadata: string) {
         if (!said) return
         const from = room.remoteParticipants.get(identity)
         const who = from?.name || identity
+        if (from?.kind === ParticipantKind.STANDARD)
+          meeting.heardAt = Date.now()
         meeting.lines.push({
           at: Date.now(),
           who: `${who}（聊天）`,
@@ -382,13 +390,20 @@ async function listen(
     if (bytes === 0) return
     const chunk = Buffer.concat(parts)
     const at = startedAt
+    const endedAt = Date.now()
+    // An agent speaking is not the meeting going on.
+    const heard = () => {
+      if (participant.kind === ParticipantKind.STANDARD)
+        meeting.heardAt = Math.max(meeting.heardAt, endedAt)
+    }
     parts = []
     bytes = 0
-    startedAt = Date.now()
+    startedAt = endedAt
     meeting.pending++
     void transcribeChunk(chunk, SAMPLE_RATE)
       .then(({ text, speakers }) => {
         if (!text) return
+        heard()
         const identity = screen ? undefined : participant.identity
         if (identity && meeting.roomMics.observe(identity, speakers)) {
           // Lines heard before it was found are the room's too.
@@ -410,7 +425,10 @@ async function listen(
         )
         void caption(meeting, participant.identity, said, text, at)
       })
-      .catch((error) => log(meeting.name, who, "transcribe failed", error))
+      .catch((error) => {
+        heard()
+        log(meeting.name, who, "transcribe failed", error)
+      })
       .finally(() => meeting.pending--)
   }
   const timer = setInterval(flush, chunkMs)
@@ -526,6 +544,10 @@ async function publish(meeting: Meeting) {
 
 log("summary up", { url, identity, chunkMs, summaryMs })
 setInterval(() => void poll(), pollMs)
+setInterval(() => {
+  for (const meeting of joined.values())
+    if (meeting.room.isConnected) reportActivity(meeting.name, meeting.heardAt)
+}, ACTIVITY_MS)
 void poll()
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

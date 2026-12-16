@@ -108,6 +108,7 @@ import {
   useMyHand,
 } from "./raise-hand"
 import { PipProvider, usePip } from "./pip"
+import { RecordingNoticeListener } from "./recording-notice"
 
 // One meeting: everyone's camera (or their name when it is off), a shared
 // screen when there is one, and the member's own controls. Camera and
@@ -201,6 +202,7 @@ export function Meeting({
             <RoomAudioRenderer muted={!hearing} />
             <SummaryListener onSummary={setSummary} />
             <ModerationListener />
+            <RecordingNoticeListener guest={guest} />
             <ReactionListener />
             <LowerHandWhenSpeaking />
             <Shortcuts />

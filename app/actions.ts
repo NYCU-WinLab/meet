@@ -6,6 +6,7 @@ import {
   endRoom,
   moderateParticipant,
 } from "@/lib/actions/rooms"
+import { keepRecordingAction } from "@/lib/actions/recordings"
 import { dismissStannyAction, inviteStannyAction } from "@/lib/actions/stanny"
 import {
   createGuestLink,
@@ -50,6 +51,16 @@ export async function moderateAction(
   const actor = await requireActor(`/r/${name}`)
   try {
     await runAction(moderateParticipant, actor, { name, identity, action })
+    return { ok: true as const }
+  } catch (error) {
+    return { ok: false as const, error: errorMessage(error) }
+  }
+}
+
+export async function keepRecordingInRoom(name: string) {
+  const actor = await requireActor(`/r/${name}`)
+  try {
+    await runAction(keepRecordingAction, actor, { name })
     return { ok: true as const }
   } catch (error) {
     return { ok: false as const, error: errorMessage(error) }
