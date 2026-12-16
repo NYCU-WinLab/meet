@@ -41,7 +41,7 @@ jobs:
   image:
     needs: built
     if: ${{ !cancelled() && needs.built.outputs.hit != 'true' }}
-    uses: zyx1121/.github/.github/workflows/image.yml@perf/cache-min-default
+    uses: zyx1121/.github/.github/workflows/image.yml@main
     permissions:
       contents: read
       packages: write
