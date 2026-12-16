@@ -71,6 +71,10 @@ webhook:
 | `MEET_VERSION` | Image tag | `main` |
 | `MEET_BIND`, `MEET_PORT` | Where web listens on the host | `127.0.0.1`, `3000` |
 | `MEET_ADMINS` | Usernames (comma separated) who see every member's guest links | none |
+| `RECORDING_EMPTY_MINUTES` | Minutes without a member before a recording stops | `5` |
+| `RECORDING_QUIET_MINUTES` | Minutes without speech, chat or a shared screen before the room is warned | `15` |
+| `RECORDING_WARN_MINUTES` | Minutes between the warning and the stop | `5` |
+| `RECORDING_MAX_MINUTES` | The longest one recording runs | `480` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | Where traces and logs go; off when empty | |
 
 meet.winlab.tw deploys on every push to `main`. The release workflow pushes the image, then sends a Carrel app release (`winfra/meet`). On the machine, carrel-deployd runs [deploy/carrel-start.sh](deploy/carrel-start.sh): it sets `MEET_VERSION` in `/opt/meet/.env` and waits until web is healthy. A failed health check rolls back to the previous release. The app unit has a drop-in with `Type=notify`, `NotifyAccess=all` and `TimeoutStartSec=300`, so the check waits for the new container.
@@ -95,7 +99,7 @@ meet.winlab.tw deploys on every push to `main`. The release workflow pushes the 
 
 ## Recording
 
-Every room records itself: LiveKit Egress composes the grid into an MP4 from the moment the first member is in the room until it closes. The file lands on the egress machine, whose uploader moves it to Nextcloud and hands it to the lab's GitLab helper (winlab-helper). The helper never parses titles; the fields it needs ride in the file name, separated by `~`, a character no id contains:
+Every room records itself: LiveKit Egress composes the grid into an MP4 from the moment the first member is in the room until it closes or the meeting is over (see [When it stops by itself](#when-it-stops-by-itself)). The file lands on the egress machine, whose uploader moves it to Nextcloud and hands it to the lab's GitLab helper (winlab-helper). The helper never parses titles; the fields it needs ride in the file name, separated by `~`, a character no id contains:
 
 ```
 meet~<room>~<time>~<group>~<opener>~<booking>~<until>~<title>.mp4
@@ -112,6 +116,22 @@ meet~<room>~<time>~<group>~<opener>~<booking>~<until>~<title>.mp4
 | `title` | The room title, with `/ \ : * ? " < > \| ~` and control characters removed |
 
 An id outside `[A-Za-z0-9._-]{1,64}` is written as empty, never refused. A booked room that empties closes after 10 minutes and opens again when members come back, so one booking can leave several files; the uploader holds them until an hour after `until` and joins them into one recording. The uploader maps these to the helper's trigger variables (`MEET_ROOM`, `START_TIME`, `GROUP_NAME`, `PERSON`, `BOOKING_REQUEST_ID`, `SUBJECT`); that contract is documented in winlab-helper.
+
+### When it stops by itself
+
+Web looks at every running recording each 30 seconds. The recorder, the summary service, Stanny and other agents are not members, and what they say is not speech.
+
+| Rule | Stops when | The room is told |
+|---|---|---|
+| Empty | No member has been in the room for 5 minutes | Nobody is there |
+| Quiet | Nobody has spoken, written in the chat or shared a screen for 15 minutes | 5 minutes before, with a button that keeps it going |
+| Longest | It has run for 8 hours | 5 minutes before |
+
+The limits are the `RECORDING_*_MINUTES` settings. What was recorded is kept, uploaded and transcribed as usual, and the page says that it stopped and why. After a quiet stop a new recording starts when someone speaks or shares again; after any stop, when a member joins or presses the button.
+
+The summary service reports when it last heard someone (`report_activity`). Without a report in the last 3 minutes, or while transcribe is failing, silence is not known and the quiet rule stops nothing. The other two rules need only the LiveKit server. A call in portal's chat has no warning to show, so only the empty and longest rules apply to it.
+
+The limits come from 39 meetings recorded between 2026-11-10 and 2026-12-16: 36 never went 15 minutes without speech, and the longest real one ran 5 hours 44 minutes.
 
 ### Calls in portal's chat
 

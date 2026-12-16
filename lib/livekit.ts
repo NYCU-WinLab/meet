@@ -17,6 +17,7 @@ import {
 
 import type { AgendaItem } from "@/lib/agenda"
 import { memberOf } from "@/lib/participants"
+import { withNotice, type RecordingNotice } from "@/lib/recording-rules"
 
 const url = () => process.env.LIVEKIT_URL!
 const apiKey = () => process.env.LIVEKIT_API_KEY!
@@ -245,6 +246,33 @@ export async function memberCount(name: string) {
   return participants.filter(isMember).length
 }
 
+/** How many members are in a room, and whether one is sharing a screen. */
+export async function roomActivity(name: string) {
+  const members = (await api().room.listParticipants(name)).filter(isMember)
+  return {
+    members: members.length,
+    sharing: members.some((p) =>
+      p.tracks.some((t) => t.source === TrackSource.SCREEN_SHARE && !t.muted)
+    ),
+  }
+}
+
+/** Every open room on the server, other services' included. */
+export async function listOpenRooms() {
+  const rooms = await api().room.listRooms()
+  return rooms.map(({ name, metadata }) => ({ name, metadata }))
+}
+
+/** Tells the people in a room about its recording, or takes that back. The
+ * rest of the metadata stays as it is now. */
+export async function setNotice(name: string, notice: RecordingNotice | null) {
+  const room = await getRoom(name)
+  if (!room) return
+  const metadata = withNotice(room.metadata, notice)
+  if (metadata !== room.metadata)
+    await api().room.updateRoomMetadata(name, metadata)
+}
+
 /** A portal chat call (portal /chat): `call_<id>`. The "_" keeps it outside
  * meet's own room names, so no meet link or action can reach it. */
 export const isCallRoom = (name: string) => name.startsWith("call_")
@@ -280,6 +308,25 @@ async function recordersInUse() {
     (e) =>
       !ending(e) || Date.now() - Number(e.updatedAt / BigInt(1e6)) < SAVING_MS
   )
+}
+
+/** The recordings that are writing a file now, and since when (ms). */
+export async function runningRecordings() {
+  const list = await api().egress.listEgress({ active: true })
+  return list
+    .filter(
+      (e) => e.status === EgressStatus.EGRESS_ACTIVE && e.startedAt > BigInt(0)
+    )
+    .map((e) => ({
+      id: e.egressId,
+      room: e.roomName,
+      startedAt: Number(e.startedAt / BigInt(1e6)),
+    }))
+}
+
+/** Ends a recording; what it recorded is kept and uploaded as usual. */
+export async function stopRecording(egress: string) {
+  await api().egress.stopEgress(egress)
 }
 
 /** Meetings waiting for a recorder, so a second webhook does not start a

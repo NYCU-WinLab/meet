@@ -30,9 +30,16 @@ import {
   readText,
 } from "@/lib/nextcloud"
 import { liveMarkdown } from "@/lib/live-markdown"
-import { isCallRoom, startCallRecording } from "@/lib/livekit"
+import { roomName } from "@/lib/actions/rooms"
+import {
+  getRoom,
+  isCallRoom,
+  memberCount,
+  startCallRecording,
+} from "@/lib/livekit"
 import { emitErrorLog, RefusalError } from "@/lib/otel"
 import { groupMembers, invitedBookings } from "@/lib/portal"
+import { keepRecording, noteActivity } from "@/lib/recording-watch"
 import { parseSrt } from "@/lib/srt"
 
 /** A stretch with no member in the room, in seconds. */
@@ -615,6 +622,43 @@ export const recordingFile = defineAction({
     const response = await openFile(`${rec.folder}/${file}`, range)
     if (!response) throw new Error("找不到這個檔案")
     return response
+  },
+})
+
+// ---- Stopping by itself ----------------------------------------------------
+
+export const reportActivity = defineAction({
+  name: "report_activity",
+  title: "回報會議動靜",
+  description:
+    "For the summary service: when someone last spoke or wrote in a room it listens to, sent every 30 seconds. A recording whose room stays quiet stops by itself; without these reports it never stops for quiet. Summary service only.",
+  kind: "mutation",
+  input: z.object({
+    room: z.string().min(1).max(100),
+    heardAt: z.coerce.date(),
+  }),
+  async run(actor, { room, heardAt }) {
+    if (actor.service !== "summary") throw new RefusalError("只給摘要服務用")
+    noteActivity(room, heardAt.getTime())
+    return { noted: true }
+  },
+  // Every meeting sends one each 30 seconds; no page shows it.
+  quiet: true,
+})
+
+export const keepRecordingAction = defineAction({
+  name: "keep_recording",
+  title: "繼續錄影",
+  description:
+    "Keeps a meeting's recording going after the warning that it will stop because nobody speaks, or starts a new recording when it has stopped by itself. Does not extend the longest recording allowed. Any lab member may, as any member may join.",
+  kind: "mutation",
+  input: z.object({ name: roomName }),
+  async run(_actor, { name }) {
+    const room = await getRoom(name)
+    if (!room) throw new RefusalError("沒有這個會議室")
+    if ((await memberCount(name)) === 0)
+      throw new RefusalError("會議室裡沒有人")
+    return keepRecording(name, room.metadata)
   },
 })
 

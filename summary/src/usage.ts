@@ -91,6 +91,41 @@ export function keepSummary(
 }
 
 /**
+ * Tells meet when someone last spoke in a room, so a recording stops once its
+ * meeting is over. A report that fails is dropped: the next one is 30 s away,
+ * and meet stops nothing for quiet while it hears nothing from here.
+ */
+export function reportActivity(room: string, heardAt: number) {
+  if (!key) return
+  void fetch(`${meetUrl}/api/actions/report_activity`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${key}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ room, heardAt: new Date(heardAt).toISOString() }),
+    signal: AbortSignal.timeout(5000),
+  })
+    .then((response) => {
+      if (!response.ok)
+        console.log(
+          new Date().toISOString(),
+          room,
+          "activity report",
+          response.status
+        )
+    })
+    .catch((error) =>
+      console.log(
+        new Date().toISOString(),
+        room,
+        "activity report failed",
+        String(error)
+      )
+    )
+}
+
+/**
  * The summary and lines last kept for this room, when they are recent
  * enough to be the same meeting, or null. A failure is null too: the
  * meeting then starts a new summary, as it did before this existed.

@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   await recordEvent(event).catch(() => {})
   // The recording starts with the first member (one person recording alone
   // is a meeting too; the hidden summary bot is not) and runs until the
-  // room closes.
+  // room closes or lib/recording-watch.ts finds the meeting over.
   if (
     event.event === "participant_joined" &&
     event.room &&

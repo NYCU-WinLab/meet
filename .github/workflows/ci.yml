@@ -32,6 +32,7 @@ jobs:
       - run: bun run format:check
       - run: bun run tokens:check
       - run: bun run actions:check
+      - run: bun test lib
       - run: cd summary && bun install --frozen-lockfile && bun run typecheck
       - run: cd summary && bun run test
 

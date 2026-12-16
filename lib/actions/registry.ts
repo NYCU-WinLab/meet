@@ -28,10 +28,12 @@ import {
   callRecordings,
   fileRecording,
   getRecording,
+  keepRecordingAction,
   listMyRecordings,
   recordCall,
   recordingFile,
   recordingGaps,
+  reportActivity,
   searchRecordings,
 } from "@/lib/actions/recordings"
 import {
@@ -75,4 +77,6 @@ export const actions: Action[] = [
   recordingFile,
   recordCall,
   callRecordings,
+  reportActivity,
+  keepRecordingAction,
 ]
