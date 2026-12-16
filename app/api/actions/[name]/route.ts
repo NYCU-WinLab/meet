@@ -1,21 +1,11 @@
 import { errorMessage, runAction } from "@/lib/actions/define"
 import { actions } from "@/lib/actions/registry"
+import { serviceOf } from "@/lib/service"
 
 // Actions for trusted services, portal above all: POST the action's input
-// as JSON with "Authorization: Bearer <key>". SERVICE_KEYS in the
-// environment is "portal:<key>,other:<key>"; the service's name becomes the
-// actor's service and the action names the member itself.
+// as JSON with "Authorization: Bearer <key>" (lib/service.ts). The service's
+// name becomes the actor's service and the action names the member itself.
 export const runtime = "nodejs"
-
-function serviceOf(authorization: string | null) {
-  const key = authorization?.replace(/^Bearer\s+/i, "")
-  if (!key) return null
-  for (const pair of (process.env.SERVICE_KEYS ?? "").split(",")) {
-    const [name, secret] = pair.trim().split(":")
-    if (name && secret && secret === key) return name
-  }
-  return null
-}
 
 export async function POST(
   request: Request,

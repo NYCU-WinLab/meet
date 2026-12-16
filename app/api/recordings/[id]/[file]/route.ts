@@ -1,6 +1,7 @@
-import { runAction } from "@/lib/actions/define"
+import { type Actor, runAction } from "@/lib/actions/define"
 import { recordingFile } from "@/lib/actions/recordings"
 import { getSession } from "@/lib/auth/session"
+import { serviceOf } from "@/lib/service"
 
 // One file of a member's recording, streamed from Nextcloud: the MP4 (with
 // Range, so the player can seek), transcript, subtitles or notes. The
@@ -19,16 +20,21 @@ export async function GET(
   request: Request,
   { params }: RouteContext<"/api/recordings/[id]/[file]">
 ) {
-  const session = await getSession()
-  if (!session) return new Response(null, { status: 401 })
+  // Portal, for a chat call's recording, or the signed-in member.
+  const service = serviceOf(request.headers.get("authorization"))
+  const session = service ? null : await getSession()
+  const actor: Actor | null = service
+    ? { userId: "", via: "service", service }
+    : session && { userId: session.user.id, via: "web" }
+  if (!actor) return new Response(null, { status: 401 })
   const { id, file } = await params
   let upstream: Response
   try {
-    upstream = await runAction(
-      recordingFile,
-      { userId: session.user.id, via: "web" },
-      { id, file, range: request.headers.get("range") }
-    )
+    upstream = await runAction(recordingFile, actor, {
+      id,
+      file,
+      range: request.headers.get("range"),
+    })
   } catch {
     return new Response("找不到這個檔案", { status: 404 })
   }

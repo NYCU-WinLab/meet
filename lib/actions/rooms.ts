@@ -17,6 +17,7 @@ import {
   moderate,
   openRoomCount,
   parseMetadata,
+  RECORDERS,
   stamp,
   unstamp,
   type RoomMetadata,
@@ -82,7 +83,7 @@ export type ScheduledRoom = typeof scheduledRoom.$inferSelect
 
 // Each egress machine records one room at a time, so no more rooms open at
 // once than there are machines: every meeting is recorded.
-export const MAX_ROOMS = Number(process.env.MEET_MAX_ROOMS ?? 2)
+export const MAX_ROOMS = RECORDERS
 export const FULL_MESSAGE = `同時最多 ${MAX_ROOMS} 間會議室，才能每間都錄影。請等其他會議結束。`
 
 const url = (name: string) => `${process.env.BETTER_AUTH_URL}/r/${name}`

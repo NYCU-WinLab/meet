@@ -113,6 +113,12 @@ meet~<room>~<time>~<group>~<opener>~<booking>~<until>~<title>.mp4
 
 An id outside `[A-Za-z0-9._-]{1,64}` is written as empty, never refused. A booked room that empties closes after 10 minutes and opens again when members come back, so one booking can leave several files; the uploader holds them until an hour after `until` and joins them into one recording. The uploader maps these to the helper's trigger variables (`MEET_ROOM`, `START_TIME`, `GROUP_NAME`, `PERSON`, `BOOKING_REQUEST_ID`, `SUBJECT`); that contract is documented in winlab-helper.
 
+### Calls in portal's chat
+
+A call in portal's chat (a room named `call_…`) is recorded only when portal asks, with `record_call`. While it records, portal sets `"recording": true` in the room's metadata, and the summary service joins for that time only. The file name has no group, opener or booking, so the recording shows to nobody on meet and never reaches winlab-helper; portal reads it with `call_recordings` and shows it to the channel's members.
+
+Meetings come first. A call is refused a recorder while the open meetings and other calls need all of them, and a meeting that finds none free ends a call's recording and takes the machine.
+
 ## Capacity
 
 One LiveKit server (2 vCPU, 2 GB) carries every room: meet's own, portal's calls in chat and Stanny. Load test on that server, 2026-12-15, `lk load-test` with simulcast on, one join a second, 40 s a step, nobody else on it:

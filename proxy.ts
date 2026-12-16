@@ -5,6 +5,13 @@ import { NextResponse, type NextRequest } from "next/server"
 // session itself (requireActor); a cookie alone proves nothing.
 export function proxy(request: NextRequest) {
   if (getSessionCookie(request)) return NextResponse.next()
+  // Portal reads a chat call's recording with its service key; the route
+  // checks the key.
+  if (
+    request.nextUrl.pathname.startsWith("/api/recordings/") &&
+    request.headers.has("authorization")
+  )
+    return NextResponse.next()
   const url = new URL("/sign-in", request.url)
   url.searchParams.set("next", request.nextUrl.pathname)
   return NextResponse.redirect(url)
