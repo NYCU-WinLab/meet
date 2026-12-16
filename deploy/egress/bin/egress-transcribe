@@ -241,6 +241,9 @@ is_test_room() { # <room> <title>
 hand_off() { # <pending>; needs the pending file's fields in scope
   local pending=$1 mp4="$STATE/$job.mp4" size sha path root
   [ -n "${GL_TRIGGER_TOKEN:-}" ] && [ -n "${GL_TRIGGER_URL:-}" ] || return 0
+  # A chat call is for its channel only, shown by portal; the helper would
+  # file it in GitLab.
+  if [[ ${room:-} == call_* ]]; then echo "chat call, helper not told: $stem"; return 0; fi
   if is_test_room "${room:-}" "${subject:-}"; then echo "test room, helper not told: $stem"; return 0; fi
   # Unsigned, the helper refuses it: keep the recording until the secret is set.
   [ -n "${HELPER_RELAY_SECRET:-}" ] || { echo "HELPER_RELAY_SECRET unset, helper not told yet: $stem" >&2; return 1; }

@@ -29,7 +29,9 @@ import {
   openFile,
   readText,
 } from "@/lib/nextcloud"
-import { emitErrorLog } from "@/lib/otel"
+import { liveMarkdown } from "@/lib/live-markdown"
+import { isCallRoom, startCallRecording } from "@/lib/livekit"
+import { emitErrorLog, RefusalError } from "@/lib/otel"
 import { groupMembers, invitedBookings } from "@/lib/portal"
 import { parseSrt } from "@/lib/srt"
 
@@ -422,6 +424,9 @@ async function mine(actor: Actor, recordingId: string) {
     .select()
     .from(recording)
     .where(eq(recording.id, recordingId))
+  // Portal has checked the channel's member itself, and gets nothing but
+  // its own calls.
+  if (actor.service === "portal" && rec && isCallRoom(rec.room)) return rec
   // Not there and not yours answer the same, so ids cannot be probed.
   if (!rec || !(await access(actor, rec))) throw new Error("找不到這個錄影")
   return rec
@@ -610,6 +615,71 @@ export const recordingFile = defineAction({
     const response = await openFile(`${rec.folder}/${file}`, range)
     if (!response) throw new Error("找不到這個檔案")
     return response
+  },
+})
+
+// ---- Portal's chat calls ---------------------------------------------------
+//
+// A call is recorded when portal asks, and its recordings belong to nobody
+// on meet: portal alone reads them, by room, and decides who may.
+
+const callRoom = z.string().max(64).refine(isCallRoom, "沒有這通通話")
+
+function requirePortal(actor: Actor) {
+  if (actor.service !== "portal") throw new RefusalError("只給 portal 用")
+}
+
+export const recordCall = defineAction({
+  name: "record_call",
+  title: "錄通話",
+  description:
+    "For portal: starts recording one of its chat calls (a call_ room with someone in it) and returns the egress id. Refused while the meetings open now and other calls need every recorder. A meeting that needs the recorder later ends the call's recording. Portal only.",
+  kind: "mutation",
+  input: z.object({ room: callRoom, title: z.string().trim().max(80) }),
+  async run(actor, input) {
+    requirePortal(actor)
+    const started = await startCallRecording(input.room, input.title)
+    if (started === "busy")
+      throw new RefusalError("錄影機都在用，等會議結束再錄")
+    if (started === "saving")
+      throw new RefusalError("上一段錄影還在存檔，等一下再錄")
+    return started
+  },
+})
+
+export const callRecordings = defineAction({
+  name: "call_recordings",
+  title: "通話的錄影",
+  description:
+    "For portal: the finished recordings of one of its chat calls, oldest first: id, startedAt, endedAt, files (name and bytes; the MP4 first, then the transcript .txt once it is made) and summary (Markdown: the notes made from the transcript, or until then the summary from the call itself; null with neither). Files stream from /api/recordings/<id>/<name> with portal's service key. Portal only.",
+  kind: "query",
+  input: z.object({ room: callRoom }),
+  async run(actor, { room }) {
+    requirePortal(actor)
+    const rows = await db
+      .select()
+      .from(recording)
+      .where(eq(recording.room, room))
+      .orderBy(asc(recording.startedAt))
+    const recordings = await Promise.all(
+      rows.map(async (rec) => {
+        const [files, notes, live] = await Promise.all([
+          folderFiles(rec.folder),
+          readText(`${rec.folder}/${rec.stem}.notes.md`),
+          liveSummaryOf(rec),
+        ])
+        return {
+          id: rec.id,
+          startedAt: rec.startedAt,
+          endedAt: rec.endedAt,
+          files: [`${rec.stem}.mp4`, `${rec.stem}.txt`].flatMap((name) =>
+            files.filter((file) => file.name === name)
+          ),
+          summary: notes ?? (live && liveMarkdown(live.summary)) ?? null,
+        }
+      })
+    )
+    return { recordings }
   },
 })
 

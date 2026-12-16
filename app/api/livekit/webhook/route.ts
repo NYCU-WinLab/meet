@@ -59,12 +59,14 @@ export async function POST(request: Request) {
     !event.participant?.kind
   ) {
     const room = event.room
-    try {
+    // Not awaited: it may wait a minute for a chat call to give up its
+    // recorder, longer than LiveKit waits for an answer.
+    void (async () => {
       if ((await memberCount(room.name)) >= 1)
         await startRecording(room.name, room.metadata)
-    } catch (error) {
+    })().catch((error) =>
       emitErrorLog(error, { room: room.name, step: "start recording" })
-    }
+    )
   }
   if (announced.has(event.event))
     await announceChange(`livekit:${event.event}`).catch(() => {})

@@ -250,24 +250,64 @@ export const isCallRoom = (name: string) => name.startsWith("call_")
 
 /** A room another service opened on the same LiveKit server: a private
  * Stanny call (portal /stanny), a portal chat call, or a load test
- * (`test-`). Meet never lists, counts, records, summarises or joins it. */
+ * (`test-`). Meet never lists, counts or joins it, and never records it by
+ * itself: a chat call is recorded and summarised only when portal asks. */
 export const isOtherServiceRoom = (name: string) =>
   name.startsWith("stanny-") || name.startsWith("test-") || isCallRoom(name)
 
-/** Starts the room's recording unless one is already running. */
+/** How many recordings run at once: each egress machine records one room. */
+export const RECORDERS = Number(process.env.MEET_MAX_ROOMS ?? 2)
 
-export async function startRecording(name: string, rawMetadata: string) {
-  const lk = api()
-  const running = await lk.egress.listEgress({ roomName: name, active: true })
-  if (running.length > 0) return false
-  await lk.egress.startRoomCompositeEgress(
+const record = (name: string, metadata: RoomMetadata) =>
+  api().egress.startRoomCompositeEgress(
     name,
-    new EncodedFileOutput({
-      filepath: recordingPath(name, parseMetadata(rawMetadata)),
-    }),
+    new EncodedFileOutput({ filepath: recordingPath(name, metadata) }),
     { layout: "grid" }
   )
-  return true
+
+/** Meetings waiting for a recorder, so a second webhook does not start a
+ * second recording meanwhile. */
+const waiting = new Set<string>()
+
+/** Starts the room's recording unless one is already running. Every meeting
+ * is recorded: when a chat call holds the last recorder, the call's
+ * recording ends (its file is kept) and the meeting takes the machine. */
+export async function startRecording(name: string, rawMetadata: string) {
+  if (waiting.has(name)) return false
+  waiting.add(name)
+  try {
+    const { egress } = api()
+    let active = await egress.listEgress({ active: true })
+    if (active.some((e) => e.roomName === name)) return false
+    const call = active.find((e) => isCallRoom(e.roomName))
+    if (call && active.length >= RECORDERS) {
+      await egress.stopEgress(call.egressId).catch(() => null)
+      // The machine is free once the call's file is written.
+      for (let i = 0; i < 60 && active.length >= RECORDERS; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        active = await egress.listEgress({ active: true })
+      }
+    }
+    await record(name, parseMetadata(rawMetadata))
+    return true
+  } finally {
+    waiting.delete(name)
+  }
+}
+
+/** Records a portal chat call, only while a recorder is left over from the
+ * open meetings. The file name carries no group, opener or booking, so the
+ * recording belongs to nobody on meet: portal shows it to the channel. */
+export async function startCallRecording(
+  name: string,
+  title: string
+): Promise<{ egress: string } | "busy" | "saving"> {
+  const active = await api().egress.listEgress({ active: true })
+  if (active.some((e) => e.roomName === name)) return "saving"
+  const calls = active.filter((e) => isCallRoom(e.roomName)).length
+  if ((await openRoomCount()) + calls >= RECORDERS) return "busy"
+  const info = await record(name, parseMetadata(JSON.stringify({ title })))
+  return { egress: info.egressId }
 }
 
 export async function getRoom(name: string) {
@@ -282,10 +322,10 @@ export async function openRoomCount() {
   return rooms.filter((room) => !isOtherServiceRoom(room.name)).length
 }
 
-/** How many recordings are running right now. */
+/** How many meetings are being recorded right now. */
 export async function activeRecordings() {
   const list = await api().egress.listEgress({ active: true })
-  return list.length
+  return list.filter((e) => !isOtherServiceRoom(e.roomName)).length
 }
 
 /** Disconnects everyone and closes the room. */

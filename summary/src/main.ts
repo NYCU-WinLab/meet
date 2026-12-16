@@ -124,9 +124,15 @@ async function poll() {
   }
   const live = new Set(list.map((room) => room.name))
   for (const room of list) {
-    // A private Stanny call (portal /stanny), a portal chat call and a load
-    // test are not meetings: never transcribed or summarised.
-    if (/^(stanny-|test-|call_)/.test(room.name)) continue
+    // A private Stanny call (portal /stanny) and a load test are not
+    // meetings: never transcribed or summarised.
+    if (/^(stanny-|test-)/.test(room.name)) continue
+    // A portal chat call is, only while it is being recorded.
+    if (room.name.startsWith("call_") && !isRecording(room.metadata)) {
+      const meeting = joined.get(room.name)
+      if (meeting) leave(meeting)
+      continue
+    }
     if (room.numParticipants === 0 || joined.has(room.name)) continue
     try {
       const people = await rooms.listParticipants(room.name)
@@ -137,6 +143,15 @@ async function poll() {
   }
   for (const [name, meeting] of joined) {
     if (!live.has(name)) leave(meeting)
+  }
+}
+
+/** Portal marks a chat call's room while it is being recorded. */
+function isRecording(metadata: string) {
+  try {
+    return (JSON.parse(metadata) as { recording?: unknown }).recording === true
+  } catch {
+    return false
   }
 }
 

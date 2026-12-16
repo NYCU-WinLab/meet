@@ -25,9 +25,11 @@ import {
 } from "@/lib/actions/live-summaries"
 import { dashboard } from "@/lib/actions/dashboard"
 import {
+  callRecordings,
   fileRecording,
   getRecording,
   listMyRecordings,
+  recordCall,
   recordingFile,
   recordingGaps,
   searchRecordings,
@@ -71,4 +73,6 @@ export const actions: Action[] = [
   getRecording,
   searchRecordings,
   recordingFile,
+  recordCall,
+  callRecordings,
 ]

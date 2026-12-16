@@ -225,6 +225,9 @@ trim() { # <local_path> <manifest>
   local local_path=$1 manifest=$2 plan out list duration kept cuts got status=0
   [ -n "${MEET_URL:-}" ] && [ -n "${MEET_SERVICE_KEY:-}" ] || return 0
   [ -e "$local_path.trimmed" ] && return 0
+  # meet keeps no join events for portal's chat calls; portal stops the
+  # recording when the last person leaves.
+  [[ ${room:-} == call_* ]] && return 0
   plan=$(MEET_URL=$MEET_URL MEET_SERVICE_KEY=$MEET_SERVICE_KEY python3 -c "$TRIM_PLAN" "$local_path" "$manifest") || status=$?
   if [ "$status" = 75 ]; then
     echo "trim waits for meet to see the recording end: $(basename "$local_path")"
