@@ -310,17 +310,17 @@ async function recordersInUse() {
   )
 }
 
-/** The recordings that are writing a file now, and since when (ms). */
+/** The recordings that are running, and since when (ms). LiveKit may miss the
+ * update that says one became active and list it as starting for good, so
+ * every one that is not ending counts. */
 export async function runningRecordings() {
   const list = await api().egress.listEgress({ active: true })
   return list
-    .filter(
-      (e) => e.status === EgressStatus.EGRESS_ACTIVE && e.startedAt > BigInt(0)
-    )
+    .filter((e) => !ending(e))
     .map((e) => ({
       id: e.egressId,
       room: e.roomName,
-      startedAt: Number(e.startedAt / BigInt(1e6)),
+      startedAt: Number((e.startedAt || e.updatedAt) / BigInt(1e6)),
     }))
 }
 

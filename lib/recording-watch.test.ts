@@ -106,6 +106,12 @@ test("one silent person: warned at 15 minutes, stopped at 20, told why", async (
   expect(JSON.parse(room!.metadata).title).toBe("Sync")
 })
 
+test("a recording LiveKit still lists as starting is watched too", async () => {
+  recordings[0].status = sdk.EgressStatus.EGRESS_STARTING
+  await pass(21)
+  expect(stopped).toEqual(["EG_0"])
+})
+
 test("a quiet meeting that goes on is recorded again", async () => {
   await pass(60)
   expect(stopped).toHaveLength(1)
