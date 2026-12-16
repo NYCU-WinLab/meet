@@ -63,8 +63,11 @@ test("a call is refused when the open meetings need every recorder", async () =>
   rooms = ["abc-def-ghk", "call_1", "call_2"]
   active = [on("abc-def-ghk"), on("call_2")]
   expect(await startCallRecording("call_1", "x")).toBe("busy")
+  // Already recording: the same recording, not a second one.
   active = [on("call_1")]
-  expect(await startCallRecording("call_1", "x")).toBe("saving")
+  expect(await startCallRecording("call_1", "x")).toEqual({
+    egress: "EG_call_1",
+  })
   expect(started).toEqual([])
 })
 
@@ -91,6 +94,20 @@ test("a recording left behind by a dead machine holds no recorder", async () => 
   })
   active = [on("abc-def-ghk"), ending(1)]
   expect(await startCallRecording("call_1", "x")).toBe("busy")
-  active = [on("abc-def-ghk"), ending(11)]
+  active = [on("abc-def-ghk"), ending(3)]
   expect(await startCallRecording("call_1", "x")).not.toBe("busy")
+})
+
+test("a recording of the same room that is ending does not stop the next", async () => {
+  rooms = ["call_1"]
+  active = [
+    {
+      ...on("call_1"),
+      status: sdk.EgressStatus.EGRESS_ENDING,
+      updatedAt: BigInt(Date.now()) * BigInt(1e6),
+    },
+  ]
+  expect(await startCallRecording("call_1", "x")).toEqual({
+    egress: expect.any(String),
+  })
 })

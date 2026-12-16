@@ -641,8 +641,6 @@ export const recordCall = defineAction({
     const started = await startCallRecording(input.room, input.title)
     if (started === "busy")
       throw new RefusalError("錄影機都在用，等會議結束再錄")
-    if (started === "saving")
-      throw new RefusalError("上一段錄影還在存檔，等一下再錄")
     return started
   },
 })

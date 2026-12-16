@@ -266,17 +266,19 @@ const record = (name: string, metadata: RoomMetadata) =>
     { layout: "grid" }
   )
 
-/** Saving a file takes minutes at most. A machine that died while saving
- * leaves its recording listed as ending for good: it holds no recorder. */
-const SAVING_MS = 10 * 60 * 1000
+/** Writing out a file takes seconds. LiveKit may miss the update that ends
+ * a recording and list it as ending for good: past this it holds nothing. */
+const SAVING_MS = 2 * 60 * 1000
+
+const ending = (e: { status: EgressStatus }) =>
+  e.status === EgressStatus.EGRESS_ENDING
 
 /** Every recording that holds a recorder, meet's and the calls'. */
 async function recordersInUse() {
   const list = await api().egress.listEgress({ active: true })
   return list.filter(
     (e) =>
-      e.status !== EgressStatus.EGRESS_ENDING ||
-      Date.now() - Number(e.updatedAt / BigInt(1e6)) < SAVING_MS
+      !ending(e) || Date.now() - Number(e.updatedAt / BigInt(1e6)) < SAVING_MS
   )
 }
 
@@ -293,7 +295,8 @@ export async function startRecording(name: string, rawMetadata: string) {
   try {
     const { egress } = api()
     let active = await recordersInUse()
-    if (active.some((e) => e.roomName === name)) return false
+    // One that is ending is a recording that is over.
+    if (active.some((e) => e.roomName === name && !ending(e))) return false
     const call = active.find((e) => isCallRoom(e.roomName))
     if (call && active.length >= RECORDERS) {
       await egress.stopEgress(call.egressId).catch(() => null)
@@ -316,9 +319,10 @@ export async function startRecording(name: string, rawMetadata: string) {
 export async function startCallRecording(
   name: string,
   title: string
-): Promise<{ egress: string } | "busy" | "saving"> {
+): Promise<{ egress: string } | "busy"> {
   const active = await recordersInUse()
-  if (active.some((e) => e.roomName === name)) return "saving"
+  const running = active.find((e) => e.roomName === name && !ending(e))
+  if (running) return { egress: running.egressId }
   const calls = active.filter((e) => isCallRoom(e.roomName)).length
   if ((await openRoomCount()) + calls >= RECORDERS) return "busy"
   const info = await record(name, parseMetadata(JSON.stringify({ title })))
