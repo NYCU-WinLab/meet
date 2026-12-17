@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation"
 import { toast } from "sonner"
 
-import { createGuestLinkAction } from "@/app/actions"
+import { callMeetingAction } from "@/lib/meeting-actions"
 import { FormDialog, FormField } from "@/components/form-dialog"
 import { Input } from "@/components/ui/input"
 import {
@@ -46,15 +46,19 @@ export function GuestInvite({
       title="邀請訪客"
       submitLabel="產生連結"
       onSubmit={async (data) => {
-        const result = await createGuestLinkAction(
-          room,
-          Number(data.get("hours") ?? 24),
-          String(data.get("label") ?? "").trim() || undefined
-        )
-        if (!result.ok) {
-          toast.error(result.error)
-          throw new Error(result.error)
+        const answer = await callMeetingAction<{
+          url: string
+          expiresAt: string
+        }>("create_guest_link", {
+          name: room,
+          hours: Number(data.get("hours") ?? 24),
+          label: String(data.get("label") ?? "").trim() || undefined,
+        })
+        if (!answer.ok) {
+          toast.error(answer.error)
+          throw new Error(answer.error)
         }
+        const result = answer.result
         const copy = () =>
           navigator.clipboard
             .writeText(result.url)

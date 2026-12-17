@@ -5,7 +5,7 @@ import { useParams } from "next/navigation"
 import * as React from "react"
 import { toast } from "sonner"
 
-import { keepRecordingInRoom } from "@/app/actions"
+import { callMeetingAction } from "@/lib/meeting-actions"
 import { noticeIn, type RecordingNotice } from "@/lib/recording-rules"
 
 // Tells everyone in the room that its recording is about to stop by itself,
@@ -49,7 +49,7 @@ export function RecordingNoticeListener({ guest }: { guest: boolean }) {
     if (!key) return
     const notice = JSON.parse(key) as RecordingNotice
     const keep = async () => {
-      const result = await keepRecordingInRoom(room)
+      const result = await callMeetingAction("keep_recording", { name: room })
       if (!result.ok) toast.error(result.error)
     }
     // Nothing makes one recording longer than the longest allowed, and a

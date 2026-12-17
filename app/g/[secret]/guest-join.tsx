@@ -2,11 +2,11 @@
 
 import * as React from "react"
 
-import { joinAsGuestAction } from "@/app/actions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { JoinState } from "@/lib/actions/rooms"
+import { joinAsGuest } from "@/lib/meeting-actions"
 
 import { Room } from "@/app/r/[room]/lobby"
 
@@ -74,7 +74,7 @@ export function GuestJoin({
             new FormData(event.currentTarget).get("name") ?? ""
           )
           startTransition(async () => {
-            const result = await joinAsGuestAction(secret, name)
+            const result = await joinAsGuest(secret, name)
             if (!result.ok) {
               setError(result.error)
               return
@@ -83,7 +83,7 @@ export function GuestJoin({
               localStorage.setItem(NAME_KEY, name.trim())
             } catch {}
             setLeft(false)
-            setState(result.joined)
+            setState(result.result)
           })
         }}
       >
