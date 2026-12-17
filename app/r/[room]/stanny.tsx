@@ -10,7 +10,7 @@ import { useParams } from "next/navigation"
 import * as React from "react"
 import { toast } from "sonner"
 
-import { dismissStannyFromRoom, inviteStannyForRoom } from "@/app/actions"
+import { callMeetingAction } from "@/lib/meeting-actions"
 import { Markdown } from "@/components/markdown"
 
 // Stanny in the meeting: the button that brings it in or sends it out, and
@@ -43,9 +43,10 @@ export function useStanny() {
   const toggle = async () => {
     setBusy(true)
     try {
-      const result = here
-        ? await dismissStannyFromRoom(room)
-        : await inviteStannyForRoom(room)
+      const result = await callMeetingAction(
+        here ? "dismiss_stanny" : "invite_stanny",
+        { name: room }
+      )
       if (!result.ok) return toast.error(result.error)
       if (!here) {
         setAsked(true)

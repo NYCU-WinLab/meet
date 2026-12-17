@@ -11,7 +11,7 @@ import { useParams } from "next/navigation"
 import * as React from "react"
 import { toast } from "sonner"
 
-import { moderateAction } from "@/app/actions"
+import { callMeetingAction } from "@/lib/meeting-actions"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -72,7 +72,11 @@ export function TileModeration({ participant }: { participant: Participant }) {
     action: "mute_mic" | "stop_camera" | "lower_hand" | "remove",
     done: string
   ) => {
-    const result = await moderateAction(room, participant.identity, action)
+    const result = await callMeetingAction("moderate_participant", {
+      name: room,
+      identity: participant.identity,
+      action,
+    })
     if (result.ok) toast(done)
     else toast.error(result.error)
   }
