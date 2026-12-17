@@ -40,6 +40,39 @@ export function sameOrigin(
 
 const allowed = new Set<string>(MEETING_ACTIONS)
 
+/** The largest body read; every input here is a few short strings. A
+ * route handler has no body limit of its own (a server action had 1 MB),
+ * and the guest route is open to anyone. */
+export const MAX_BODY_BYTES = 16 * 1024
+
+const TOO_LARGE = Symbol("too large")
+
+/** The JSON body, {} when empty or not JSON, or TOO_LARGE past
+ * MAX_BODY_BYTES; counted while streaming, so a chunked body is capped too. */
+async function readBody(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get("content-length") ?? 0)
+  if (declared > MAX_BODY_BYTES) return TOO_LARGE
+  if (!request.body) return {}
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {})
+      return TOO_LARGE
+    }
+    chunks.push(value)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  } catch {
+    return {}
+  }
+}
+
 async function respond(
   request: Request,
   action: Action,
@@ -47,7 +80,9 @@ async function respond(
   input: (body: unknown) => unknown,
   run: Run
 ) {
-  const body: unknown = await request.json().catch(() => ({}))
+  const body = await readBody(request)
+  if (body === TOO_LARGE)
+    return Response.json({ error: "too large" }, { status: 413 })
   try {
     return Response.json({ result: await run(action, actor, input(body)) })
   } catch (error) {

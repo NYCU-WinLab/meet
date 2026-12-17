@@ -5,6 +5,7 @@ import type { Action, Actor } from "@/lib/actions/define"
 import { MEETING_ACTIONS } from "@/lib/meeting-actions"
 import {
   guestJoinResponse,
+  MAX_BODY_BYTES,
   memberActionResponse,
   sameOrigin,
 } from "@/lib/meeting-routes"
@@ -215,5 +216,37 @@ test("a guest join from another origin gets 403", async () => {
     { site: SITE, registry, run }
   )
   expect(response.status).toBe(403)
+  expect(calls).toHaveLength(0)
+})
+
+test("a body over the limit gets 413 and runs nothing, chunked too", async () => {
+  const big = { name: "x".repeat(MAX_BODY_BYTES) }
+  const { calls, run } = recorder()
+  const guest = await guestJoinResponse(post("/g/s3cret/join", big), "s3cret", {
+    site: SITE,
+    registry,
+    run,
+  })
+  expect(guest.status).toBe(413)
+  // No Content-Length: the stream is counted.
+  const chunked = new Request(`${SITE}/api/me/actions/keep_recording`, {
+    method: "POST",
+    headers: { origin: SITE },
+    body: new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < 20; i++)
+          controller.enqueue(new Uint8Array(1024).fill(32))
+        controller.close()
+      },
+    }),
+    duplex: "half",
+  } as RequestInit)
+  const member = await memberActionResponse(
+    chunked,
+    "keep_recording",
+    async () => "user-1",
+    { site: SITE, registry, run }
+  )
+  expect(member.status).toBe(413)
   expect(calls).toHaveLength(0)
 })
