@@ -641,7 +641,7 @@ export const reportActivity = defineAction({
   }),
   async run(actor, { room, heardAt }) {
     if (actor.service !== "summary") throw new RefusalError("只給摘要服務用")
-    noteActivity(room, heardAt.getTime())
+    await noteActivity(room, heardAt.getTime())
     return { noted: true }
   },
   // Every meeting sends one each 30 seconds; no page shows it.

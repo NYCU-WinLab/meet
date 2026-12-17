@@ -329,8 +329,9 @@ export async function stopRecording(egress: string) {
   await api().egress.stopEgress(egress)
 }
 
-/** Meetings waiting for a recorder, so a second webhook does not start a
- * second recording meanwhile. */
+/** Meetings waiting for a recorder in this process, so a second webhook
+ * does not start a second recording meanwhile. Across processes,
+ * startRecordingOnce in lib/recording-watch.ts holds a lock around this. */
 const waiting = new Set<string>()
 
 /** Starts the room's recording unless one is already running. Every meeting

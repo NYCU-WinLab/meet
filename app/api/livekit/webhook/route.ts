@@ -5,10 +5,10 @@ import {
   isOtherServiceRoom,
   memberCount,
   receiveWebhook,
-  startRecording,
 } from "@/lib/livekit"
 import { emitErrorLog } from "@/lib/otel"
 import { forwardCallEvent } from "@/lib/portal"
+import { startRecordingOnce } from "@/lib/recording-watch"
 
 // The LiveKit server posts here when a room opens or closes and when
 // someone joins or leaves, and when a recording starts or ends, signed with
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     // recorder, longer than LiveKit waits for an answer.
     void (async () => {
       if ((await memberCount(room.name)) >= 1)
-        await startRecording(room.name, room.metadata)
+        await startRecordingOnce(room.name, room.metadata)
     })().catch((error) =>
       emitErrorLog(error, { room: room.name, step: "start recording" })
     )

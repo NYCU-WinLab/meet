@@ -2,6 +2,11 @@
 // running recording and its room and asks lib/recording-rules.ts what to do.
 // instrumentation.ts starts it with the server; the summary service says
 // when someone last spoke (report_activity).
+//
+// Its memory is in Postgres (lib/actions/recording-facts.ts), not in the
+// process: during a deploy two web slots run together, a report or a press
+// may reach either, and only one of them looks at the rooms at a time.
+import { factsStore, type FactsStore } from "@/lib/actions/recording-facts"
 import {
   isCallRoom,
   isOtherServiceRoom,
@@ -20,68 +25,63 @@ const EVERY_MS = 30_000
  * cannot hear the room, and then silence is not known. */
 const REPORT_FRESH_MS = 3 * 60_000
 
-type Watched = {
-  /** When the summary service last reported, and the last speech it heard. */
-  reportedAt: number
-  heardAt: number
-  /** The last time a member was sharing a screen. */
-  sharedAt: number
-  /** When someone pressed "keep recording". */
-  keptAt: number
-  emptySince: number | null
-}
-
 // instrumentation.ts and the routes are bundled apart, so a plain module
-// variable would be two different maps.
+// variable would be two different ones.
 type Watch = {
-  rooms: Map<string, Watched>
+  store: FactsStore
   timer?: ReturnType<typeof setInterval>
 }
 const shared = globalThis as typeof globalThis & { meetRecordingWatch?: Watch }
-const watch: Watch = (shared.meetRecordingWatch ??= { rooms: new Map() })
+const watch: Watch = (shared.meetRecordingWatch ??= { store: factsStore })
+// A dev server reloads this module into a process that may hold an older
+// shape.
+watch.store ??= factsStore
 
-function watched(room: string): Watched {
-  let state = watch.rooms.get(room)
-  if (!state) {
-    state = {
-      reportedAt: 0,
-      heardAt: 0,
-      sharedAt: 0,
-      keptAt: 0,
-      emptySince: null,
-    }
-    watch.rooms.set(room, state)
-  }
-  return state
+/** The tests keep the facts in memory, as CI has no database. */
+export function setFactsStore(store: FactsStore) {
+  watch.store = store
 }
 
 /** The summary service heard someone speak in the room at heardAt. */
-export function noteActivity(room: string, heardAt: number) {
-  const state = watched(room)
-  const now = Date.now()
-  state.reportedAt = now
-  state.heardAt = Math.max(state.heardAt, Math.min(heardAt, now))
+export async function noteActivity(room: string, heardAt: number) {
+  await watch.store.heard(room, heardAt, Date.now())
+}
+
+/** Starts the room's recording unless one is running or another process
+ * is starting it. Every start goes through here. */
+export function startRecordingOnce(room: string, metadata: string) {
+  return watch.store.startAlone(room, () => startRecording(room, metadata))
 }
 
 /** Someone in the room wants the recording to go on: its quiet time starts
- * again, or a new recording starts when it has stopped. */
+ * again, or a new recording starts when it has stopped. The press is kept
+ * first. Without the database the start still goes ahead; no look can stop
+ * anything then either. */
 export async function keepRecording(room: string, metadata: string) {
-  watched(room).keptAt = Date.now()
-  const started = await startRecording(room, metadata)
+  await watch.store
+    .kept(room, Date.now())
+    .catch((error) => emitErrorLog(error, { room, step: "keep recording" }))
+  const started = await startRecordingOnce(room, metadata)
   if (noticeIn(metadata)) await setNotice(room, null)
   return { started }
 }
 
-/** One look at every room. Exported for the tests. */
-export async function checkRecordings(now = Date.now()) {
+/** One look at every room, unless another process is looking: false then.
+ * Exported for the tests. */
+export function look(now = Date.now()) {
+  return watch.store.alone(() => checkRecordings(now))
+}
+
+/** One look at every room; look() makes sure no other process is at it. */
+async function checkRecordings(now: number) {
+  const { store } = watch
   const limits = limitsFrom(process.env)
   const [rooms, recordings] = await Promise.all([
     listOpenRooms(),
     runningRecordings(),
   ])
   const open = new Map(rooms.map((room) => [room.name, room]))
-  for (const name of watch.rooms.keys())
-    if (!open.has(name)) watch.rooms.delete(name)
+  await store.keepOnly([...open.keys()])
 
   for (const recording of recordings) {
     const room = open.get(recording.room)
@@ -107,22 +107,33 @@ export async function checkRecordings(now = Date.now()) {
     recording: { id: string; room: string; startedAt: number },
     metadata: string
   ) {
-    const state = watched(recording.room)
-    const { members, sharing } = await roomActivity(recording.room)
-    state.emptySince = members > 0 ? null : (state.emptySince ?? now)
-    if (sharing) state.sharedAt = now
+    const facts = await store.observe(
+      recording.room,
+      await roomActivity(recording.room),
+      now
+    )
     // A chat call's page is portal's and shows no warning, so a quiet call
     // is left alone.
     const call = isCallRoom(recording.room)
-    const known = !call && now - state.reportedAt < REPORT_FRESH_MS
+    const known =
+      !call &&
+      facts.reportedAt !== null &&
+      now - facts.reportedAt < REPORT_FRESH_MS
     const notice = noticeIn(metadata)
     const verdict = judge(
       {
         now,
         startedAt: recording.startedAt,
-        emptySince: state.emptySince,
+        emptySince: facts.emptySince,
+        // Nothing was known before the room was tracked, so quiet time
+        // never counts from earlier.
         activeAt: known
-          ? Math.max(state.heardAt, state.sharedAt, state.keptAt)
+          ? Math.max(
+              facts.trackedSince,
+              facts.heardAt ?? 0,
+              facts.sharedAt ?? 0,
+              facts.keptAt ?? 0
+            )
           : null,
         warning: notice?.state === "warning" ? notice : null,
       },
@@ -155,11 +166,11 @@ export async function checkRecordings(now = Date.now()) {
   }
 
   async function resume(name: string, metadata: string, stoppedAt: number) {
-    const state = watched(name)
-    const { members, sharing } = await roomActivity(name)
-    if (members === 0 || (!sharing && state.heardAt <= stoppedAt)) return
-    if (sharing) state.sharedAt = now
-    if (await startRecording(name, metadata)) await setNotice(name, null)
+    const seen = await roomActivity(name)
+    const { heardAt } = await store.observe(name, seen, now)
+    if (seen.members === 0 || (!seen.sharing && (heardAt ?? 0) <= stoppedAt))
+      return
+    if (await startRecordingOnce(name, metadata)) await setNotice(name, null)
   }
 }
 
@@ -170,7 +181,7 @@ export function watchRecordings() {
   watch.timer = setInterval(() => {
     if (busy) return
     busy = true
-    void checkRecordings()
+    void look()
       .catch((error) => emitErrorLog(error, { step: "watch recordings" }))
       .finally(() => {
         busy = false
