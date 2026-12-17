@@ -31,6 +31,7 @@ import {
 } from "./summarize.js"
 import { CHAT_TOPIC } from "./chat.js"
 import { RoomMics } from "./room-mic.js"
+import { stopMeetings } from "./shutdown.js"
 import { transcribeChunk } from "./transcribe.js"
 import { keepSummary, keptSummary, reportActivity } from "./usage.js"
 
@@ -103,6 +104,10 @@ type Meeting = {
   heardAt: number
   /** Chunks sent to transcribe whose lines have not come back. */
   pending: number
+  /** Sends what each microphone has buffered; used when the service stops. */
+  flushers: Set<() => void>
+  /** The last save sent; a stop saves after it so the older one cannot win. */
+  kept: Promise<void>
   /** The service left; the final summary replaces the running one. */
   closed: boolean
   timer: ReturnType<typeof setInterval>
@@ -114,12 +119,17 @@ const rooms = new RoomServiceClient(
   apiSecret
 )
 const joined = new Map<string, Meeting>()
+/** Meetings that ended and are writing their final summary; a stop saves them too. */
+const finishing = new Set<Meeting>()
+/** SIGTERM or SIGINT came: no new rooms, no rewrites, no final summaries. */
+let stopping = false
 
 // A room is worth joining once a member is in it. The recorder counts in
 // numParticipants but is no member: joining a room only it is in would keep
 // the room open, and the recording running, after everyone left. Rooms that
 // end take the Room's own disconnect with them.
 async function poll() {
+  if (stopping) return
   let list
   try {
     list = await rooms.listRooms()
@@ -172,12 +182,16 @@ function leave(meeting: Meeting) {
 // Stops the running summary and writes the final one. Called once, when the
 // service leaves or the room ends under it.
 function close(meeting: Meeting) {
-  if (meeting.closed) return
+  // Stopping for a restart is not the meeting ending: no final summary.
+  if (meeting.closed || stopping) return
   meeting.closed = true
   clearInterval(meeting.timer)
   if (joined.get(meeting.name) === meeting) joined.delete(meeting.name)
   // The names of the people there, read while they are still in the room.
-  void finish(meeting, glossaryOf(meeting))
+  finishing.add(meeting)
+  void finish(meeting, glossaryOf(meeting)).finally(() =>
+    finishing.delete(meeting)
+  )
 }
 
 /** How long the final summary waits for the last chunks to come back. */
@@ -278,6 +292,8 @@ async function join(name: string, metadata: string) {
     roomMics: new RoomMics(),
     heardAt: Date.now(),
     pending: 0,
+    flushers: new Set(),
+    kept: Promise.resolve(),
     closed: false,
     timer: setInterval(() => void refresh(meeting), summaryMs),
   }
@@ -432,6 +448,7 @@ async function listen(
       .finally(() => meeting.pending--)
   }
   const timer = setInterval(flush, chunkMs)
+  meeting.flushers.add(flush)
 
   try {
     for await (const frame of stream) {
@@ -447,6 +464,7 @@ async function listen(
     log(meeting.name, who, "audio stream ended", error)
   }
   clearInterval(timer)
+  meeting.flushers.delete(flush)
   flush()
   log(meeting.name, who, "stopped", publication.sid)
 }
@@ -479,6 +497,7 @@ async function caption(
 // and no call grows.
 async function refresh(meeting: Meeting) {
   if (
+    stopping ||
     meeting.closed ||
     meeting.summarizing ||
     meeting.seen === meeting.lines.length
@@ -523,9 +542,15 @@ async function refresh(meeting: Meeting) {
 
 // Saves the summary and the lines in meet, once anything was heard.
 function keep(meeting: Meeting) {
-  if (meeting.lines.length === 0) return
+  if (meeting.lines.length === 0) return Promise.resolve()
   const lines = [...meeting.lines].sort((a, b) => a.at - b.at)
-  keepSummary(meeting.name, meeting.joinedAt, shown(meeting.summary), lines)
+  meeting.kept = keepSummary(
+    meeting.name,
+    meeting.joinedAt,
+    shown(meeting.summary),
+    lines
+  )
+  return meeting.kept
 }
 
 // Nothing to show yet: no words heard and no agenda.
@@ -550,9 +575,34 @@ setInterval(() => {
 }, ACTIVITY_MS)
 void poll()
 
+/** The whole stop. Docker's stop grace period (compose.yaml) is longer. */
+const stopMs = Number(process.env.SUMMARY_STOP_MS ?? 12_000)
+/** Of it, how long chunks already with transcribe are waited for. */
+const stopSettleMs = Number(process.env.SUMMARY_STOP_SETTLE_MS ?? 6000)
+// A restart saves each meeting's lines and summary in meet before it leaves,
+// so the next run resumes from them (keptSummary in join). What a stop still
+// loses: chunks transcribe has not answered in stopSettleMs, and lines not yet
+// folded into the summary (the next final summary reads every line).
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
-    await Promise.all([...joined.values()].map((m) => m.room.disconnect()))
+    if (stopping) return
+    stopping = true
+    log("stopping", signal, { rooms: joined.size })
+    // Never outlive the grace period: Docker would kill the process anyway.
+    setTimeout(() => process.exit(1), stopMs + 2000).unref()
+    await stopMeetings({
+      meetings: [...joined.values(), ...finishing],
+      budgetMs: stopMs,
+      settleMs: stopSettleMs,
+      flush: (m) => m.flushers.forEach((flush) => flush()),
+      settled: (m) => m.pending === 0 && !m.summarizing,
+      save: async (m) => {
+        await m.kept
+        await keep(m)
+      },
+      disconnect: (m) => m.room.disconnect(),
+      log,
+    })
     process.exit(0)
   })
 }

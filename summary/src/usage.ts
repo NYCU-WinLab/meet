@@ -59,15 +59,16 @@ export function reportUsage(
  * Keeps the meeting's running summary and every line heard in meet, so the
  * recording page can show it after the meeting. Sent after each rewrite and
  * when the service leaves; a failure is logged and the next one replaces it.
+ * The promise never rejects; shutdown awaits it, everything else ignores it.
  */
 export function keepSummary(
   room: string,
   startedAt: number,
   summary: unknown,
   lines: { at: number; who: string; text: string }[]
-) {
-  if (!key) return
-  void fetch(`${meetUrl}/api/actions/save_live_summary`, {
+): Promise<void> {
+  if (!key) return Promise.resolve()
+  return fetch(`${meetUrl}/api/actions/save_live_summary`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${key}`,

@@ -61,6 +61,10 @@ services:
     image: ghcr.io/nycu-winlab/meet-summary:${MEET_VERSION:-main}
     restart: unless-stopped
     env_file: .env
+    # On SIGTERM it saves each meeting's lines and summary in meet before it
+    # leaves (SUMMARY_STOP_MS, 12 s, then a forced exit at 14 s); the default
+    # 10 s would kill it mid-save.
+    stop_grace_period: 15s
 
 volumes:
   postgres:
