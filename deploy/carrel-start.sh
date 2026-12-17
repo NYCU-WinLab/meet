@@ -31,16 +31,19 @@ systemd-notify --ready
 # so the digest is no use here. The layers and the config are the content:
 # they stay the same when summary/ did not change.
 image_content() {
-  docker image inspect --format '{{json .RootFS.Layers}} {{json .Config}}' "$1" | sha256sum
+  out=$(docker image inspect --format '{{json .RootFS.Layers}} {{json .Config}}' "$1") || return 1
+  printf '%s\n' "$out" | sha256sum
 }
 
 update_summary() {
   # set -e is off inside a function called with ||, so stop on each step.
   docker compose pull --quiet summary || return 1
-  new=$(image_content "$(docker compose config --images summary)") || return 1
+  ref=$(docker compose config --images summary) || return 1
+  [ -n "$ref" ] || return 1
+  new=$(image_content "$ref") || return 1
   cid=$(docker compose ps --quiet summary)
   if [ -n "$cid" ] && [ "$(docker inspect --format '{{.State.Running}}' "$cid")" = true ] &&
-    [ "$(image_content "$(docker inspect --format '{{.Image}}' "$cid")")" = "$new" ]; then
+    old=$(image_content "$(docker inspect --format '{{.Image}}' "$cid")") && [ "$old" = "$new" ]; then
     echo "summary: image content unchanged, not restarting"
     return 0
   fi
