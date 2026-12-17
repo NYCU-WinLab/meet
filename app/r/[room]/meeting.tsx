@@ -33,7 +33,6 @@ import {
   CaptionsIcon,
   CheckIcon,
   CircleDotIcon,
-  CircleOffIcon,
   EllipsisIcon,
   LinkIcon,
   LogOutIcon,
@@ -911,20 +910,16 @@ function RecordingState() {
         <span
           aria-hidden
           className={cn(
-            // As wide as the mark below, so the controls stay put.
-            "size-2.5 rounded-full max-lg:mr-2.5",
+            "size-2.5 rounded-full",
             recording
               ? "animate-pulse bg-destructive"
               : late
-                ? "bg-destructive max-lg:hidden"
+                ? // Without the label a red dot reads as recording, so below
+                  // lg an unrecorded room gets a quiet ring of the same size.
+                  "max-lg:border-2 max-lg:border-muted-foreground lg:bg-destructive"
                 : "bg-muted-foreground"
           )}
         />
-        {/* Without the label a red dot reads as recording, so an unrecorded
-            room gets a struck-through mark, like a microphone that is off. */}
-        {!recording && late && (
-          <CircleOffIcon aria-hidden className="size-5 lg:hidden" />
-        )}
         <span className="max-lg:sr-only">{label}</span>
       </TooltipTrigger>
       <TooltipContent>
