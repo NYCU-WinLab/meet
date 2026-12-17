@@ -1,7 +1,8 @@
 #!/bin/sh
 # carrel-deployd runs this from the release directory on every deploy and
 # rollback. It points the Compose stack in /opt/meet at the image in
-# VERSION, reports ready once web is healthy, then follows the web logs.
+# VERSION, reports ready once web is healthy, updates summary, then follows
+# the web logs.
 # The unit needs Type=notify and NotifyAccess=all (see README, Deploy).
 set -eu
 
@@ -21,4 +22,33 @@ mv "$tmp" .env
 docker compose pull --quiet migrate web
 docker compose up -d --wait web
 systemd-notify --ready
+
+# summary joins every running meeting as a hidden participant, so a restart
+# drops it from all of them and loses a few seconds of the running summary.
+# Compose would recreate it on every deploy (the tag in its image name changes
+# each release), so it restarts only when the image content changed.
+# Every build gets a new image index digest (it carries a build attestation),
+# so the digest is no use here. The layers and the config are the content:
+# they stay the same when summary/ did not change.
+image_content() {
+  docker image inspect --format '{{json .RootFS.Layers}} {{json .Config}}' "$1" | sha256sum
+}
+
+update_summary() {
+  # set -e is off inside a function called with ||, so stop on each step.
+  docker compose pull --quiet summary || return 1
+  new=$(image_content "$(docker compose config --images summary)") || return 1
+  cid=$(docker compose ps --quiet summary)
+  if [ -n "$cid" ] && [ "$(docker inspect --format '{{.State.Running}}' "$cid")" = true ] &&
+    [ "$(image_content "$(docker inspect --format '{{.Image}}' "$cid")")" = "$new" ]; then
+    echo "summary: image content unchanged, not restarting"
+    return 0
+  fi
+  echo "summary: starting the new image"
+  docker compose up -d summary
+}
+
+# Runs after ready so a summary problem never fails or rolls back web.
+update_summary || echo "summary: update failed, web is not affected" >&2
+
 exec docker compose logs -f --since 1s web
