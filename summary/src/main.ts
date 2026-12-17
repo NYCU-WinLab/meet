@@ -106,6 +106,8 @@ type Meeting = {
   pending: number
   /** Sends what each microphone has buffered; used when the service stops. */
   flushers: Set<() => void>
+  /** The last save sent; a stop saves after it so the older one cannot win. */
+  kept: Promise<void>
   /** The service left; the final summary replaces the running one. */
   closed: boolean
   timer: ReturnType<typeof setInterval>
@@ -117,6 +119,8 @@ const rooms = new RoomServiceClient(
   apiSecret
 )
 const joined = new Map<string, Meeting>()
+/** Meetings that ended and are writing their final summary; a stop saves them too. */
+const finishing = new Set<Meeting>()
 /** SIGTERM or SIGINT came: no new rooms, no rewrites, no final summaries. */
 let stopping = false
 
@@ -184,7 +188,10 @@ function close(meeting: Meeting) {
   clearInterval(meeting.timer)
   if (joined.get(meeting.name) === meeting) joined.delete(meeting.name)
   // The names of the people there, read while they are still in the room.
-  void finish(meeting, glossaryOf(meeting))
+  finishing.add(meeting)
+  void finish(meeting, glossaryOf(meeting)).finally(() =>
+    finishing.delete(meeting)
+  )
 }
 
 /** How long the final summary waits for the last chunks to come back. */
@@ -286,6 +293,7 @@ async function join(name: string, metadata: string) {
     heardAt: Date.now(),
     pending: 0,
     flushers: new Set(),
+    kept: Promise.resolve(),
     closed: false,
     timer: setInterval(() => void refresh(meeting), summaryMs),
   }
@@ -536,12 +544,13 @@ async function refresh(meeting: Meeting) {
 function keep(meeting: Meeting) {
   if (meeting.lines.length === 0) return Promise.resolve()
   const lines = [...meeting.lines].sort((a, b) => a.at - b.at)
-  return keepSummary(
+  meeting.kept = keepSummary(
     meeting.name,
     meeting.joinedAt,
     shown(meeting.summary),
     lines
   )
+  return meeting.kept
 }
 
 // Nothing to show yet: no words heard and no agenda.
@@ -582,12 +591,15 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // Never outlive the grace period: Docker would kill the process anyway.
     setTimeout(() => process.exit(1), stopMs + 2000).unref()
     await stopMeetings({
-      meetings: [...joined.values()],
+      meetings: [...joined.values(), ...finishing],
       budgetMs: stopMs,
       settleMs: stopSettleMs,
       flush: (m) => m.flushers.forEach((flush) => flush()),
       settled: (m) => m.pending === 0 && !m.summarizing,
-      save: (m) => keep(m),
+      save: async (m) => {
+        await m.kept
+        await keep(m)
+      },
       disconnect: (m) => m.room.disconnect(),
       log,
     })

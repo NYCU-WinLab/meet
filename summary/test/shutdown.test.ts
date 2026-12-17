@@ -81,6 +81,8 @@ describe("stopMeetings", () => {
     // The healthy meeting was still saved, and both were still disconnected
     // (the disconnect attempt is made even when a save was late).
     expect(events).toContain("save b")
+    expect(events).toContain("disconnect a")
+    expect(events).toContain("disconnect b")
   })
 
   test("a failed save or disconnect does not stop the others", async () => {
