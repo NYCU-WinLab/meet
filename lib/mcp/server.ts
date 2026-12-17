@@ -30,7 +30,10 @@ export const mcpHandler = createMcpHandler(({ authInfo }) => {
         const result = await runAction(
           action,
           { userId, via: "mcp" },
-          input ?? {}
+          input ?? {},
+          // The SDK has already parsed it with action.input, and a decoded
+          // Date no longer parses a second time.
+          { parsed: true }
         )
         return {
           content: [{ type: "text", text: JSON.stringify(result) }],

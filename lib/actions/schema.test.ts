@@ -40,3 +40,27 @@ test("dateInput rejects what is not a date", () => {
   expect(schema.safeParse(null).success).toBe(false)
   expect(schema.safeParse({}).success).toBe(false)
 })
+
+// The MCP SDK parses a call's arguments with the action's schema, then the
+// handler gives them to runAction. A decoded Date must not be parsed again.
+test("runAction takes input the MCP SDK already parsed", async () => {
+  const { z } = await import("zod")
+  const { runAction } = await import("@/lib/actions/define")
+  const input = z.object({ at: dateInput() })
+  const action = {
+    name: "stub",
+    title: "測試",
+    description: "A stub action for the date round trip test.",
+    kind: "query" as const,
+    input,
+    run: async (_actor: unknown, { at }: { at: Date }) => at.toISOString(),
+  }
+  const actor = { userId: "u", via: "mcp" as const }
+  const parsed = input.parse({ at: "2026-12-17T01:30:00Z" })
+  expect(
+    await runAction(action as never, actor, parsed, { parsed: true })
+  ).toBe("2026-12-17T01:30:00.000Z")
+  expect(
+    await runAction(action as never, actor, { at: "2026-12-17T01:30:00Z" })
+  ).toBe("2026-12-17T01:30:00.000Z")
+})
