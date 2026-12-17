@@ -55,9 +55,12 @@ export function startRecordingOnce(room: string, metadata: string) {
 
 /** Someone in the room wants the recording to go on: its quiet time starts
  * again, or a new recording starts when it has stopped. The press is kept
- * first: one that is not kept would not hold off the stop. */
+ * first. Without the database the start still goes ahead; no look can stop
+ * anything then either. */
 export async function keepRecording(room: string, metadata: string) {
-  await watch.store.kept(room, Date.now())
+  await watch.store
+    .kept(room, Date.now())
+    .catch((error) => emitErrorLog(error, { room, step: "keep recording" }))
   const started = await startRecordingOnce(room, metadata)
   if (noticeIn(metadata)) await setNotice(room, null)
   return { started }

@@ -118,49 +118,78 @@ export const factsStore: FactsStore = {
     await db.delete(watchedRoom).where(notInArray(watchedRoom.room, open))
   },
 
-  // A transaction-level lock: it goes with the transaction, so a process
-  // that dies or loses its connection lets go at once.
   async alone(look) {
-    return db.transaction(async (tx) => {
-      const { rows } = await tx.execute<{ got: boolean }>(
-        sql`select pg_try_advisory_xact_lock(${LOOK}, 0) as got`
-      )
-      if (!rows[0]?.got) return false
-      await look()
-      return true
-    })
+    const held = await whileLocked(LOOK, null, look)
+    return held.locked
   },
 
   // Held until LiveKit has the new recording, which then lists it, so the
   // next start in any process sees it and returns false. Without the
   // database the start goes ahead: a meeting is recorded rather than not.
   async startAlone(room, start) {
-    let asked = false
-    let locked = false
-    let result: boolean | undefined
+    let held
     try {
-      await db.transaction(async (tx) => {
-        const { rows } = await tx.execute<{ got: boolean }>(
-          sql`select pg_try_advisory_xact_lock(${START}, hashtext(${room})) as got`
-        )
-        asked = true
-        if (!rows[0]?.got) {
-          result = false
-          return
-        }
-        locked = true
-        result = await start()
-      })
+      held = await whileLocked(START, room, start)
     } catch (error) {
-      if (!asked) {
-        emitErrorLog(error, { room, step: "lock recording start" })
-        return start()
-      }
-      // Another process held the lock, or the recording started and only
-      // letting go failed (the lock goes with the connection). A start that
-      // failed is the caller's error.
-      if (locked && result === undefined) throw error
+      if (!(error instanceof LockUnavailable)) throw error
+      emitErrorLog(error.cause, { room, step: "lock recording start" })
+      return start()
     }
-    return result ?? false
+    return held.locked ? held.value : false
   },
+}
+
+/** The lock could not be asked for: no connection, or the query failed. */
+class LockUnavailable extends Error {}
+
+/** Runs work while holding a transaction-level advisory lock, or not at all
+ * when another session holds it. The lock goes with the transaction, so a
+ * process that dies or loses its connection lets go at once. The client is
+ * our own for the whole time, as the work may take a minute of LiveKit
+ * calls: it listens for errors (a pooled client that is checked out has
+ * no listener, and a dropped connection would be an uncaught error), and a
+ * client that failed is thrown away rather than given back to the pool. */
+async function whileLocked<T>(
+  first: number,
+  room: string | null,
+  work: () => Promise<T>
+): Promise<{ locked: false } | { locked: true; value: T }> {
+  let client
+  let failed: Error | undefined
+  const onError = (error: Error) => {
+    failed ??= error
+  }
+  try {
+    client = await db.$client.connect()
+    client.on("error", onError)
+    await client.query("begin")
+    const { rows } = await client.query<{ got: boolean }>(
+      room === null
+        ? "select pg_try_advisory_xact_lock($1, 0) as got"
+        : "select pg_try_advisory_xact_lock($1, hashtext($2)) as got",
+      room === null ? [first] : [first, room]
+    )
+    if (!rows[0]?.got) {
+      await client.query("rollback").catch((error: Error) => onError(error))
+      client.off("error", onError)
+      client.release(failed)
+      return { locked: false }
+    }
+  } catch (error) {
+    onError(error as Error)
+    if (client) {
+      client.off("error", onError)
+      client.release(failed)
+    }
+    throw new LockUnavailable("advisory lock unavailable", { cause: error })
+  }
+  try {
+    return { locked: true, value: await work() }
+  } finally {
+    // Nothing was written: ending the transaction only lets go of the lock,
+    // and a connection that cannot end it is closed, which does too.
+    await client.query("commit").catch((error: Error) => onError(error))
+    client.off("error", onError)
+    client.release(failed)
+  }
 }
