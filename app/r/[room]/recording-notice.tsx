@@ -59,6 +59,10 @@ export function RecordingNoticeListener({ guest }: { guest: boolean }) {
     toast(words(notice), {
       id: TOAST,
       duration: Infinity,
+      // It stays until answered, and a phone's controls are at the bottom.
+      position: window.matchMedia("(max-width: 767px)").matches
+        ? "top-center"
+        : undefined,
       action: canKeep
         ? {
             label: notice.state === "warning" ? "繼續錄影" : "再開始錄",
