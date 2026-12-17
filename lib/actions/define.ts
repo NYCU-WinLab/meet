@@ -57,14 +57,19 @@ export function defineAction<Input extends z.ZodObject, Output>(
 export async function runAction<Input extends z.ZodObject, Output>(
   action: Action<Input, Output>,
   actor: Actor,
-  /** Untrusted input from a page or an MCP client; parsed here either way. */
-  input: unknown
+  /** Untrusted input from a page or an MCP client; parsed here unless the
+   * caller already parsed it with `action.input`. */
+  input: unknown,
+  options: { parsed?: boolean } = {}
 ): Promise<Output> {
   return traced(
     `action ${action.name}`,
     { "action.name": action.name, "action.kind": action.kind, via: actor.via },
     async () => {
-      const result = await action.run(actor, action.input.parse(input))
+      const result = await action.run(
+        actor,
+        options.parsed ? (input as z.infer<Input>) : action.input.parse(input)
+      )
       // Open pages refresh on this; a failed announcement never fails the
       // change itself.
       if (action.kind === "mutation" && !action.quiet)

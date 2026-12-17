@@ -12,6 +12,8 @@ import {
 } from "drizzle-orm"
 import { z } from "zod"
 
+import { dateInput } from "@/lib/actions/schema"
+
 import { defineAction, type Actor } from "@/lib/actions/define"
 import { db } from "@/lib/db"
 import {
@@ -219,8 +221,8 @@ export const fileRecording = defineAction({
       .min(1)
       .max(300)
       .refine((s) => !s.includes("/")),
-    startedAt: z.coerce.date(),
-    endedAt: z.coerce.date(),
+    startedAt: dateInput(),
+    endedAt: dateInput(),
     bytes: z.coerce.number().int().min(0).default(0),
   }),
   async run(actor, input) {
@@ -635,7 +637,7 @@ export const reportActivity = defineAction({
   kind: "mutation",
   input: z.object({
     room: z.string().min(1).max(100),
-    heardAt: z.coerce.date(),
+    heardAt: dateInput(),
   }),
   async run(actor, { room, heardAt }) {
     if (actor.service !== "summary") throw new RefusalError("只給摘要服務用")
