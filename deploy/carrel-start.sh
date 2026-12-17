@@ -1,27 +1,67 @@
 #!/bin/sh
 # carrel-deployd runs this from the release directory on every deploy and
-# rollback. It points the Compose stack in /opt/meet at the image in
-# VERSION, reports ready once web is healthy, updates summary, then follows
-# the web logs.
+# rollback. It starts the image in VERSION in the idle slot of the Compose
+# stack in /opt/meet, points web (Caddy) at it once it is healthy, reports
+# ready, stops the old slot, updates summary, then follows the logs. Until the
+# switch the old slot serves, so a version that does not start changes nothing.
+# Old and new run together for up to a minute: a migration must keep the
+# version before it working.
 # The unit needs Type=notify and NotifyAccess=all (see README, Deploy).
 set -eu
 
 version=$(cat VERSION)
+stack=${MEET_STACK:-/opt/meet}
 # The release carries the stack's compose.yaml, so the repo is its source.
 # An older release (a rollback) has none and keeps the one in place.
 if [ -f compose.yaml ]; then
-  cp compose.yaml /opt/meet/compose.yaml.new
-  mv /opt/meet/compose.yaml.new /opt/meet/compose.yaml
+  cp compose.yaml "$stack/compose.yaml.new"
+  mv "$stack/compose.yaml.new" "$stack/compose.yaml"
 fi
-cd /opt/meet
+cd "$stack"
 
 tmp=$(mktemp .env.XXXXXX)
 sed "s/^MEET_VERSION=.*/MEET_VERSION=$version/" .env >"$tmp"
 mv "$tmp" .env
 
-docker compose pull --quiet migrate web
-docker compose up -d --wait web
+# The config Caddy runs names the live slot. Its upstream list does not: a
+# slot that still finishes requests of the deploy before is on it too.
+# No answer: web is still meet without slots (the first deploy with them, or
+# after a rollback past it).
+live=$(docker compose exec -T web wget -qO- http://127.0.0.1:2019/config/ 2>/dev/null |
+  grep -o '"dial":"app-[a-z]*' | grep -o 'app-[a-z]*' | head -n 1) || true
+case $live in
+  app-blue) next=app-green ;;
+  *) next=app-blue ;;
+esac
+
+docker compose pull --quiet migrate "$next"
+docker compose up -d --wait postgres
+docker compose run --rm -T --no-deps migrate
+# When the deploy before was under a minute ago, this slot may still finish
+# its requests: wait for that, then start it new.
+docker compose rm -sf "$next" || true
+docker compose up -d --wait --no-deps --force-recreate "$next"
+
+# Starts web the first time. Later it changes nothing, unless the release
+# changed web itself: then the port closes for about a second.
+docker compose up -d --no-deps web
+# The Caddyfile comes from this release's compose.yaml: Compose does not
+# renew the copy in a running container.
+caddyfile() {
+  sed -n '/^    content: |$/,/^[a-z]/{/^      /{s/^      //;s/[$][$]/$/g;p;};}' compose.yaml
+}
+i=0
+until caddyfile | docker compose exec -T -e SLOT="$next" web caddy reload --config - --adapter caddyfile; do
+  i=$((i + 1))
+  [ "$i" -lt 20 ] || exit 1
+  sleep 0.5
+done
 systemd-notify --ready
+
+# Stops the old slot, which finishes its open requests first (60 s at most).
+for slot in app-blue app-green; do
+  [ "$slot" = "$next" ] || docker compose rm -sf "$slot" || true
+done
 
 # summary joins every running meeting as a hidden participant, so a restart
 # drops it from all of them and loses a few seconds of the running summary.
@@ -82,4 +122,12 @@ update_summary() {
 # Runs after ready so a summary problem never fails or rolls back web.
 update_summary || echo "summary: update failed, web is not affected" >&2
 
-exec docker compose logs -f --since 1s web
+# Each deploy leaves its image behind; keep this one and the 2 newest others
+# for a rollback.
+docker images ghcr.io/nycu-winlab/meet --format '{{.Tag}}' |
+  grep -vx -e "$version" -e main | tail -n +3 |
+  while read -r tag; do
+    docker rmi "ghcr.io/nycu-winlab/meet:$tag" >/dev/null 2>&1 || true
+  done
+docker image prune -f >/dev/null 2>&1 || true
+exec docker compose logs -f --since 1s "$next"

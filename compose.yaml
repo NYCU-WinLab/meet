@@ -15,7 +15,7 @@ services:
       interval: 5s
       retries: 20
 
-  # One-shot: applies drizzle/*.sql, then web starts.
+  # One-shot: applies drizzle/*.sql, then the app starts.
   migrate:
     image: ghcr.io/nycu-winlab/meet:${MEET_VERSION:-main}
     command: ["node", "migrate.mjs"]
@@ -25,17 +25,21 @@ services:
       postgres:
         condition: service_healthy
 
-  web:
+  # meet itself, in two slots. A deploy starts the new image in the idle slot,
+  # points web at it once it is healthy, then stops the old one
+  # (deploy/carrel-start.sh). `docker compose up` alone uses blue.
+  app-blue: &app
     image: ghcr.io/nycu-winlab/meet:${MEET_VERSION:-main}
     restart: unless-stopped
+    # node as PID 1 ignores SIGTERM, so a stop waited the full grace period.
     init: true
-    # Next waits for open event streams on SIGTERM; cut them short.
-    stop_grace_period: 3s
+    # Next then finishes open requests; /mcp calls take up to a minute. Open
+    # pages (/api/events) never finish, so a stop with any lasts this long;
+    # they reconnect on their own.
+    stop_grace_period: 60s
     env_file: .env
     environment:
       DATABASE_URL: postgres://meet:${POSTGRES_PASSWORD}@postgres:5432/meet
-    ports:
-      - ${MEET_BIND:-127.0.0.1}:${MEET_PORT:-3000}:3000
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -45,6 +49,36 @@ services:
         - node
         - -e
         - fetch('http://localhost:3000/.well-known/oauth-protected-resource').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 10s
+      retries: 10
+      # Checked every second while starting, so a deploy waits ~1 s, not 10.
+      start_period: 60s
+      start_interval: 1s
+
+  app-green:
+    <<: *app
+    profiles: [green]
+
+  # Holds the port and sends each request to the live slot. A reload switches
+  # the slot and lets open requests finish. --resume reads the last config
+  # back, so a restart keeps the slot. The name is web because a rollback to
+  # a release without slots starts meet as web, on this port.
+  web:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    command: caddy run --resume --config /etc/caddy/Caddyfile --adapter caddyfile
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - web:/config
+    ports:
+      - ${MEET_BIND:-127.0.0.1}:${MEET_PORT:-3000}:3000
+    depends_on:
+      app-blue:
+        condition: service_healthy
+    healthcheck:
+      test: wget -q -O /dev/null http://127.0.0.1:3000/.well-known/oauth-protected-resource
       interval: 10s
       retries: 10
       start_period: 60s
@@ -66,5 +100,36 @@ services:
     # 10 s would kill it mid-save.
     stop_grace_period: 15s
 
+configs:
+  caddyfile:
+    content: |
+      {
+        auto_https off
+        servers {
+          trusted_proxies static private_ranges
+        }
+      }
+      :3000 {
+        # Keep what the gateway wrote in X-Forwarded-For, as meet got it
+        # before Caddy sat in between; without a gateway, name the caller.
+        map {header.X-Forwarded-For} {from} {
+          "" {remote_host}
+          default {header.X-Forwarded-For}
+        }
+        reverse_proxy {$$SLOT:app-blue}:3000 {
+          header_up X-Forwarded-For {from}
+          # A slot that just came up; only a request not sent yet is retried.
+          lb_try_duration 5s
+          # Without it Caddy cuts 1 in 700 answers that the app sends before
+          # it read the body, such as a 401 from /mcp (as seen on portal).
+          request_buffers 16KB
+          transport http {
+            # Next closes an idle connection after 5 s: let go of it first.
+            keepalive 3s
+          }
+        }
+      }
+
 volumes:
   postgres:
+  web:
