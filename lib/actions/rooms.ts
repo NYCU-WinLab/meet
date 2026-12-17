@@ -1,6 +1,8 @@
 import { and, eq, gt, isNull } from "drizzle-orm"
 import { z } from "zod"
 
+import { dateInput } from "@/lib/actions/schema"
+
 import { defineAction, type Actor } from "@/lib/actions/define"
 import { AGENDA_MAX, agendaList, withIds } from "@/lib/agenda"
 import { bookingAgenda, projectGroups } from "@/lib/portal"
@@ -59,7 +61,7 @@ const group = z.string().trim().max(64).optional()
 const booking = z
   .string()
   .regex(/^room-booking-(?:[0-9a-f]){12}$/, "預約編號格式不對")
-const when = z.coerce.date()
+const when = dateInput()
 
 /**
  * A member or another service may only name a project group. portal also

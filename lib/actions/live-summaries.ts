@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, lte } from "drizzle-orm"
 import { z } from "zod"
 
+import { dateInput } from "@/lib/actions/schema"
+
 import { defineAction } from "@/lib/actions/define"
 import { db } from "@/lib/db"
 import { liveSummary } from "@/lib/db/schema"
@@ -20,7 +22,7 @@ export const saveLiveSummary = defineAction({
   kind: "mutation",
   input: z.object({
     room: z.string().min(1).max(100),
-    startedAt: z.coerce.date(),
+    startedAt: dateInput(),
     summary: z.record(z.string(), z.unknown()),
     lines: z.array(line).max(20_000),
   }),
@@ -86,8 +88,8 @@ export const matchRecordingSpeakers = defineAction({
   kind: "query",
   input: z.object({
     room: z.string().min(1).max(100),
-    from: z.coerce.date(),
-    to: z.coerce.date(),
+    from: dateInput(),
+    to: dateInput(),
     segments: z
       .array(
         z.object({ speaker: z.string().max(40), text: z.string().max(5000) })
