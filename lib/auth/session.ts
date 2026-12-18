@@ -7,11 +7,16 @@ import { isLabMember } from "@/lib/auth/member"
 
 /** The signed-in member's session, or null. Reads cookies, so server only.
  * Someone Keycloak no longer lists as an enabled member has no session:
- * isLabMember deletes theirs. */
+ * isLabMember deletes theirs. When Keycloak cannot be reached the existing
+ * session stays: only a positive "not a member" answer ends it. */
 export async function getSession() {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session) return null
-  return (await isLabMember(session.user.id)) ? session : null
+  try {
+    return (await isLabMember(session.user.id)) ? session : null
+  } catch {
+    return session
+  }
 }
 
 /** The member a page acts as; sends anyone signed out to /sign-in. */
