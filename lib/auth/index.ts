@@ -44,7 +44,15 @@ export const auth = betterAuth({
       username: { type: "string", required: false },
     },
   },
-  session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+  session: {
+    // WinLab sign-in standard (wiki infra/sign-in): signed in for 30 days
+    // without use, renewed once a day of use. Not tied to Keycloak's
+    // 30-minute idle timeout; a member who leaves the lab is signed out by
+    // getSession's member check instead.
+    expiresIn: 30 * 24 * 60 * 60,
+    updateAge: 24 * 60 * 60,
+    cookieCache: { enabled: true, maxAge: 5 * 60 },
+  },
   plugins: [
     genericOAuth({
       config: [
