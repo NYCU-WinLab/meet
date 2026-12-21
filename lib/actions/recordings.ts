@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm"
 import { z } from "zod"
 
+import { copyStateOf, queueCopy } from "@/lib/actions/cloud"
 import { dateInput } from "@/lib/actions/schema"
 
 import { defineAction, type Actor } from "@/lib/actions/define"
@@ -235,6 +236,7 @@ export const fileRecording = defineAction({
         target: recording.id,
         set: { ...row, filedAt: new Date() },
       })
+    await queueCopy(input.id, input.room)
     return { ok: true }
   },
 })
@@ -535,7 +537,7 @@ export const getRecording = defineAction({
   name: "get_recording",
   title: "會議紀錄",
   description:
-    "One of the member's recordings (id from list_my_recordings): title, group, opener, times, the files in its folder (MP4, transcript .txt, subtitles .srt, notes .notes.md) with sizes, the notes as Markdown (null until transcribed), the GitLab meeting record's URL (null until winlab-helper filed it), and liveSummary: the running summary from the meeting with every line heard and who said it (null when the summary service kept none). Download a file on the page at /api/recordings/<id>/<file name>.",
+    "One of the member's recordings (id from list_my_recordings): title, group, opener, times, the files in its folder (MP4, transcript .txt, subtitles .srt, notes .notes.md) with sizes, the notes as Markdown (null until transcribed), the GitLab meeting record's URL (null until winlab-helper filed it), and liveSummary: the running summary from the meeting with every line heard and who said it (null when the summary service kept none), and cloud: for the opener only, whether it reached their own lab cloud ({state: waiting|uploading|done|not_kept, reason: no_space|too_large|no_link}; null for others and for recordings from before the cloud; retry_recording_copy tries a not_kept one again). Download a file on the page at /api/recordings/<id>/<file name>.",
   kind: "query",
   input: z.object({ id }),
   async run(actor, { id: recordingId }) {
@@ -561,6 +563,11 @@ export const getRecording = defineAction({
         : null,
       liveSummaryOf(rec),
     ])
+    // Whether it reached the opener's own cloud: theirs alone to see.
+    const cloud =
+      !actor.service && rec.opener && (await username(actor)) === rec.opener
+        ? await copyStateOf(rec.id)
+        : null
     return {
       id: rec.id,
       title: rec.title,
@@ -573,6 +580,7 @@ export const getRecording = defineAction({
       notes,
       gitlab,
       liveSummary: live,
+      cloud,
     }
   },
 })

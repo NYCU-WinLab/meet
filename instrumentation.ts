@@ -11,6 +11,8 @@ import { emitErrorLog } from "@/lib/otel"
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.LIVEKIT_URL)
     (await import("@/lib/recording-watch")).watchRecordings()
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.CLOUD_CLIENT_ID)
+    (await import("@/lib/actions/cloud")).watchCopies()
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.replace(/\/+$/, "")
   if (!endpoint) return
   const headers = Object.fromEntries(

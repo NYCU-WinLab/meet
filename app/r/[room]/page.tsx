@@ -3,8 +3,10 @@ import Link from "next/link"
 import { MeetShell } from "@/components/meet-shell"
 import { StatusPage } from "@/components/status-page"
 import { buttonVariants } from "@/components/ui/button"
+import { CloudNote } from "@/components/cloud-note"
+import { getCloudStatus } from "@/lib/actions/cloud"
 import { runAction } from "@/lib/actions/define"
-import { FULL_MESSAGE, joinRoom } from "@/lib/actions/rooms"
+import { FULL_MESSAGE, joinRoom, listGroups } from "@/lib/actions/rooms"
 import { requireActor } from "@/lib/auth/session"
 
 import { Room } from "./lobby"
@@ -64,6 +66,22 @@ export default async function RoomPage({ params }: PageProps<"/r/[room]">) {
     )
   }
 
+  // The opener sees, before going in, where the recording goes.
+  const [cloud, groups] = joined.host
+    ? await Promise.all([
+        runAction(getCloudStatus, actor, {}).catch(() => null),
+        joined.group
+          ? runAction(listGroups, actor, {}).then(
+              (r) => r.groups,
+              () => []
+            )
+          : [],
+      ])
+    : [null, []]
+  const group = joined.group
+    ? (groups.find((g) => g.name === joined.group)?.label ?? joined.group)
+    : null
+
   return (
     <MeetShell
       layout="wide"
@@ -80,6 +98,7 @@ export default async function RoomPage({ params }: PageProps<"/r/[room]">) {
         token={joined.token}
         endsAt={joined.endsAt}
         host={joined.host ?? false}
+        note={<CloudNote cloud={cloud} group={group} next={`/r/${room}`} />}
         invite
       />
     </MeetShell>

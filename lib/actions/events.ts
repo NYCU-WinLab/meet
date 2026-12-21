@@ -2,6 +2,7 @@ import { EgressStatus, type WebhookEvent } from "livekit-server-sdk"
 
 import { db } from "@/lib/db"
 import { livekitEvent } from "@/lib/db/schema"
+import { parseMetadata } from "@/lib/livekit"
 import { memberOf } from "@/lib/participants"
 
 // LiveKit stamps files in nanoseconds.
@@ -56,5 +57,10 @@ export async function recordEvent(event: WebhookEvent) {
         ? new Date(Number(file.startedAt / BigInt(1e6)))
         : null,
     error: egress?.error || null,
+    ...(event.event === "room_started" && event.room
+      ? (({ opener, group }) => ({ opener, group }))(
+          parseMetadata(event.room.metadata)
+        )
+      : {}),
   })
 }

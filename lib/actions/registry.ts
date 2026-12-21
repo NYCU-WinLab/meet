@@ -25,6 +25,12 @@ import {
 } from "@/lib/actions/live-summaries"
 import { dashboard } from "@/lib/actions/dashboard"
 import {
+  getCloudStatus,
+  linkCloud,
+  retryRecordingCopy,
+  unlinkCloud,
+} from "@/lib/actions/cloud"
+import {
   callRecordings,
   fileRecording,
   getRecording,
@@ -79,4 +85,8 @@ export const actions: Action[] = [
   callRecordings,
   reportActivity,
   keepRecordingAction,
+  linkCloud,
+  unlinkCloud,
+  getCloudStatus,
+  retryRecordingCopy,
 ]

@@ -149,7 +149,7 @@ class LockUnavailable extends Error {}
  * calls: it listens for errors (a pooled client that is checked out has
  * no listener, and a dropped connection would be an uncaught error), and a
  * client that failed is thrown away rather than given back to the pool. */
-async function whileLocked<T>(
+export async function whileLocked<T>(
   first: number,
   room: string | null,
   work: () => Promise<T>

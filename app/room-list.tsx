@@ -6,6 +6,7 @@ import * as React from "react"
 import { toast } from "sonner"
 
 import { Button, buttonVariants } from "@/components/ui/button"
+import type { CloudStatus } from "@/lib/actions/cloud"
 import type { RoomSummary } from "@/lib/livekit"
 import type { ProjectGroup } from "@/lib/portal"
 
@@ -49,6 +50,7 @@ export function RoomList({
   groups,
   self,
   name,
+  cloud,
 }: {
   rooms: RoomSummary[]
   maxRooms: number
@@ -58,6 +60,7 @@ export function RoomList({
   self: string
   /** The member's name, the default meeting title. */
   name: string
+  cloud: CloudStatus | null
 }) {
   const router = useRouter()
   const [ending, startEnding] = React.useTransition()
@@ -122,7 +125,12 @@ export function RoomList({
                   )}
                 </div>
                 <div className="flex justify-end">
-                  <CreateRoom groups={groups} self={self} name={name} />
+                  <CreateRoom
+                    groups={groups}
+                    self={self}
+                    name={name}
+                    cloud={cloud}
+                  />
                 </div>
               </>
             )}

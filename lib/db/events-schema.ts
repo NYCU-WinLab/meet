@@ -42,6 +42,15 @@ export const livekitEvent = pgTable(
      * later than the egress started (the recorder waits for a track). */
     egressFileStartedAt: timestamp({ withTimezone: true, mode: "date" }),
     error: text(),
+    /** On room_started: the opener's username and the project group's slug
+     * from the room's metadata, which only meet sets. A recording is copied
+     * into this opener's cloud and told to this group (lib/actions/cloud.ts),
+     * so whose it is comes from LiveKit's signed word, not the uploader's. */
+    opener: text(),
+    group: text(),
   },
-  (table) => [index("livekit_events_at_idx").on(table.at)]
+  (table) => [
+    index("livekit_events_at_idx").on(table.at),
+    index("livekit_events_room_idx").on(table.room, table.event),
+  ]
 )

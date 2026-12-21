@@ -347,6 +347,8 @@ export type JoinState =
       endsAt: Date | null
       /** Whether this member opened the room and may moderate it. */
       host?: boolean
+      /** The project group's slug its recording is filed under, or "". */
+      group?: string
     }
   | { state: "early"; title: string; opensAt: Date; startsAt: Date }
   | { state: "ended"; title: string }
@@ -435,15 +437,16 @@ export const joinRoom = defineAction({
       identity: deviceIdentity(me.id),
       name: me.name,
     })
-    const host = isHost(
-      me.username,
-      parseMetadata((room ?? (await getRoom(input.name)))?.metadata ?? "")
+    const metadata = parseMetadata(
+      (room ?? (await getRoom(input.name)))?.metadata ?? ""
     )
+    const host = isHost(me.username, metadata)
     return {
       state: "ready",
       title,
       endsAt,
       host,
+      group: metadata.group,
       ...credentials,
     }
   },

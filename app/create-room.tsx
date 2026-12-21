@@ -1,8 +1,10 @@
 "use client"
 
+import * as React from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
+import { CloudNote } from "@/components/cloud-note"
 import { FormDialog, FormField } from "@/components/form-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import type { CloudStatus } from "@/lib/actions/cloud"
 import type { ProjectGroup } from "@/lib/portal"
 
 import { createRoom } from "./actions"
@@ -25,14 +28,18 @@ export function CreateRoom({
   groups,
   self,
   name,
+  cloud,
 }: {
   groups: ProjectGroup[]
+  /** Where the member's recordings go; null when unknown. */
+  cloud: CloudStatus | null
   /** The member's username, the file prefix when no group is chosen. */
   self: string
   /** The member's name, used in the default title. */
   name: string
 }) {
   const router = useRouter()
+  const [group, setGroup] = React.useState("")
   const items = [
     { value: "", label: `自己（${self}）` },
     ...groups.map((group) => ({ value: group.name, label: group.label })),
@@ -71,8 +78,13 @@ export function CreateRoom({
         />
       </FormField>
       <FormField label="錄影歸檔到">
-        <GroupSelect items={items} />
+        <GroupSelect items={items} value={group} onChange={setGroup} />
       </FormField>
+      <CloudNote
+        cloud={cloud}
+        group={groups.find((g) => g.name === group)?.label ?? null}
+        next="/"
+      />
       <FormField label="議程">
         <Textarea name="agenda" rows={4} placeholder="一行一項" />
       </FormField>
@@ -83,12 +95,21 @@ export function CreateRoom({
 function GroupSelect({
   id,
   items,
+  value,
+  onChange,
 }: {
   id?: string
   items: { value: string; label: string }[]
+  value: string
+  onChange: (value: string) => void
 }) {
   return (
-    <Select name="group" defaultValue="" items={items}>
+    <Select
+      name="group"
+      value={value}
+      onValueChange={(next) => onChange(String(next ?? ""))}
+      items={items}
+    >
       <SelectTrigger id={id} className="w-full">
         <SelectValue />
       </SelectTrigger>
