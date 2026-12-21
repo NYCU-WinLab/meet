@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   if (!session) redirect(`/sign-in?next=${encodeURIComponent(next)}`)
   if (!canLinkCloud()) redirect(next)
   const state = randomBytes(24).toString("base64url")
-  const { url, verifier } = authorizeUrl(state)
+  const { url, verifier } = authorizeUrl(state, session.user.username)
   const cookie = stateCookie()
   ;(await cookies()).set(
     cookie.name,

@@ -24,6 +24,7 @@ import {
 } from "@/lib/cloud"
 import { db } from "@/lib/db"
 import {
+  account,
   cloudToken,
   livekitEvent,
   recording,
@@ -126,6 +127,23 @@ export const linkCloud = defineAction({
       if (error instanceof TokenRevoked) throw new RefusalError(error.message)
       throw error
     }
+    // The browser may be signed in to Keycloak as someone else than to
+    // meet (a shared one): only the member's own account is linked. The
+    // refused token is dropped, not revoked, for the reason below.
+    const [own] = await db
+      .select({ id: account.id })
+      .from(account)
+      .where(
+        and(
+          eq(account.userId, userId),
+          eq(account.providerId, "keycloak"),
+          eq(account.accountId, token.sub)
+        )
+      )
+    if (!own)
+      throw new RefusalError(
+        "沒有連結：這個瀏覽器登入的是另一個實驗室帳號。請先登出，用自己的帳號登入後再連結"
+      )
     // Only the offline token is kept; the access token is made again for
     // each copy, so a revoked consent stops the next one. A link made again
     // replaces the old token without revoking it: Keycloak may end every
