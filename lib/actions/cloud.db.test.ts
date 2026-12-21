@@ -264,9 +264,12 @@ async function copyOf(id: string) {
   return row
 }
 
+/** One pass of the copier, a second ahead: next_at defaults to Postgres'
+ * now() in microseconds, so in the millisecond a recording is filed
+ * Date.now() is still before it and the copy would not be due yet. */
 async function run() {
   const { copyDue } = await import("@/lib/actions/cloud")
-  expect(await copyDue(Date.now())).toBe(true)
+  expect(await copyDue(Date.now() + 1000)).toBe(true)
 }
 
 const named = (name: string) => calls.filter((c) => c.name === name)
