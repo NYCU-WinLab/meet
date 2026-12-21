@@ -28,7 +28,6 @@ export default async function Home() {
           maxRooms={maxRooms}
           scheduled={scheduled}
           groups={groups}
-          self={me.username ?? me.name}
           name={me.name}
           cloud={cloud}
         />

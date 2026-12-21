@@ -48,7 +48,6 @@ export function RoomList({
   maxRooms,
   scheduled,
   groups,
-  self,
   name,
   cloud,
 }: {
@@ -56,8 +55,6 @@ export function RoomList({
   maxRooms: number
   scheduled: Scheduled[]
   groups: ProjectGroup[]
-  /** The member's username, the file prefix when no group is chosen. */
-  self: string
   /** The member's name, the default meeting title. */
   name: string
   cloud: CloudStatus | null
@@ -125,12 +122,7 @@ export function RoomList({
                   )}
                 </div>
                 <div className="flex justify-end">
-                  <CreateRoom
-                    groups={groups}
-                    self={self}
-                    name={name}
-                    cloud={cloud}
-                  />
+                  <CreateRoom groups={groups} name={name} cloud={cloud} />
                 </div>
               </>
             )}

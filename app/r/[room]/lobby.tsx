@@ -55,7 +55,7 @@ export function Room({
   endsAt: Date | null
   /** Whether this member opened the room and may moderate it. */
   host: boolean
-  /** Shown in the lobby: where the opener's recording goes. */
+  /** Under the join button: where the opener's recording goes. */
   note?: React.ReactNode
   /** Whether this person may make guest links: every member. */
   invite?: boolean
@@ -128,7 +128,6 @@ function Lobby({
     <div className="fixed top-14 right-4 bottom-4 left-4 flex flex-col overflow-y-auto md:top-18">
       <div className="m-auto flex w-full max-w-2xl flex-col gap-6 short:max-w-md">
         <h1 className="text-title font-medium">{title}</h1>
-        {note}
         <Preview track={video} />
         <Level track={audio} />
         {failed && (
@@ -175,6 +174,7 @@ function Lobby({
         >
           加入會議
         </Button>
+        {note && <div className="flex justify-center">{note}</div>}
       </div>
     </div>
   )

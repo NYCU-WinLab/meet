@@ -3,7 +3,7 @@ import Link from "next/link"
 import { MeetShell } from "@/components/meet-shell"
 import { StatusPage } from "@/components/status-page"
 import { buttonVariants } from "@/components/ui/button"
-import { CloudNote } from "@/components/cloud-note"
+import { RecordingBadge } from "@/components/recording-badge"
 import { getCloudStatus } from "@/lib/actions/cloud"
 import { runAction } from "@/lib/actions/define"
 import { FULL_MESSAGE, joinRoom, listGroups } from "@/lib/actions/rooms"
@@ -22,6 +22,12 @@ const when = new Intl.DateTimeFormat("zh-TW", {
   hour12: false,
   timeZone: "Asia/Taipei",
 })
+
+/** About how long the meeting still runs: until its booking ends, or an
+ * hour for a room opened on the spot. */
+function hoursLeft(endsAt: Date | null) {
+  return endsAt ? Math.max(1, (endsAt.getTime() - Date.now()) / 3600_000) : 1
+}
 
 export default async function RoomPage({ params }: PageProps<"/r/[room]">) {
   const { room } = await params
@@ -98,7 +104,14 @@ export default async function RoomPage({ params }: PageProps<"/r/[room]">) {
         token={joined.token}
         endsAt={joined.endsAt}
         host={joined.host ?? false}
-        note={<CloudNote cloud={cloud} group={group} next={`/r/${room}`} />}
+        note={
+          <RecordingBadge
+            cloud={cloud}
+            group={group}
+            hours={hoursLeft(joined.endsAt)}
+            next={`/r/${room}`}
+          />
+        }
         invite
       />
     </MeetShell>
