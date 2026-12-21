@@ -220,7 +220,7 @@ async function statusOf(userId: string): Promise<CloudStatus> {
     return {
       linked: true,
       space: usage.available,
-      hours: Math.floor((usage.available / BYTES_PER_HOUR) * 10) / 10,
+      hours: usage.available / BYTES_PER_HOUR,
       maxFile: usage.max_file,
     }
   } catch (error) {

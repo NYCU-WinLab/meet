@@ -1,6 +1,14 @@
 import { Badge, badgeVariants } from "@/components/ui/badge"
 import type { CloudStatus } from "@/lib/actions/cloud"
 
+/** How long a recording still fits, as people say it: minutes under an
+ * hour ("24 分鐘"), hours above ("1.5 小時"). */
+export function recordable(hours: number) {
+  return hours < 1
+    ? `${Math.floor(hours * 60)} 分鐘`
+    : `${Math.floor(hours * 10) / 10} 小時`
+}
+
 /** Whether the cloud has less room than a recording of hours is likely to
  * take (0.8 GB an hour). Unknown room is not low. */
 export function lowOn(cloud: CloudStatus | null, hours: number) {
@@ -37,7 +45,7 @@ export function RecordingBadge({
   const to = `錄影：${group ?? "只給自己"}`
   return lowOn(cloud, hours) ? (
     <Badge variant="warning">
-      {to}，雲端剩 {cloud.hours} 小時
+      {to}，還能錄 {recordable(cloud.hours!)}
     </Badge>
   ) : (
     <Badge variant="outline">{to}</Badge>

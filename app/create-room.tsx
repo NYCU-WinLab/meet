@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { FormDialog, FormField } from "@/components/form-dialog"
-import { lowOn } from "@/components/recording-badge"
+import { lowOn, recordable } from "@/components/recording-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -131,7 +131,7 @@ function GroupSelect({
         <SelectValue />
         {low !== null && (
           <Badge variant="warning" className="ml-auto">
-            雲端剩 {low} 小時
+            還能錄 {recordable(low)}
           </Badge>
         )}
       </SelectTrigger>
