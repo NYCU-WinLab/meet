@@ -7,6 +7,7 @@ import {
 } from "next/font/google"
 
 import "./globals.css"
+import { CloudProblem } from "@/components/cloud-problem"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { cn } from "@/lib/utils"
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ThemeProvider>
           {children}
           <Toaster />
+          <CloudProblem />
         </ThemeProvider>
       </body>
     </html>

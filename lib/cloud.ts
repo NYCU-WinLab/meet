@@ -27,8 +27,10 @@ function client() {
   }
 }
 
-/** A PKCE verifier and where to send the member to consent with it. */
-export function authorizeUrl(state: string) {
+/** A PKCE verifier and where to send the member to consent with it. The
+ * username only fills in Keycloak's sign-in form: a browser signed in as
+ * someone else skips the form, and link_cloud refuses that account. */
+export function authorizeUrl(state: string, username?: string | null) {
   const { id, redirectUri } = client()
   const verifier = randomBytes(32).toString("base64url")
   const query = new URLSearchParams({
@@ -40,6 +42,7 @@ export function authorizeUrl(state: string) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     code_challenge_method: "S256",
   })
+  if (username) query.set("login_hint", username)
   return {
     verifier,
     url: `${issuer()}/protocol/openid-connect/auth?${query}`,

@@ -84,6 +84,14 @@ describe("the member's consent", () => {
     )
   })
 
+  test("offers the member's own account, when it has a username", async () => {
+    const { authorizeUrl } = await cloud()
+    const hint = (username?: string | null) =>
+      new URL(authorizeUrl("st", username).url).searchParams.get("login_hint")
+    expect(hint("alice")).toBe("alice")
+    expect(hint(null)).toBeNull()
+  })
+
   test("keeps an offline token for the cloud", async () => {
     const { exchangeCode } = await cloud()
     tokenAnswer = { status: 200, body: good }

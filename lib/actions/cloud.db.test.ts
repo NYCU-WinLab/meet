@@ -3,8 +3,8 @@ import { createHash, randomUUID } from "node:crypto"
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
 
 // Copying recordings into the opener's lab cloud (portal issue 721), run
-// against a real, migrated Postgres named by CLOUD_TEST_DATABASE_URL and
-// skipped without one (CI has none). Keycloak, portal, its file service and
+// against a real, migrated Postgres named by CLOUD_TEST_DATABASE_URL (CI
+// has one) and skipped without one. Keycloak, portal, its file service and
 // Nextcloud are stand-ins on one local port.
 const url = process.env.CLOUD_TEST_DATABASE_URL
 if (url) process.env.DATABASE_URL = url
@@ -439,3 +439,54 @@ test.skipIf(!url)("a revoked consent unlinks the member", async () => {
   expect(left.length).toBe(0)
   expect(calls.length).toBe(0)
 })
+
+// ---- linking: Keycloak always answers as kc-a here ----
+
+/** What link_cloud leaves for alice when she has no link yet and her meet
+ * account belongs to the Keycloak account sub (null: to none). */
+async function linkAs(sub: string | null) {
+  const { db, schema } = await setup()
+  const { eq } = await import("drizzle-orm")
+  const { runAction } = await import("@/lib/actions/define")
+  const { linkCloud } = await import("@/lib/actions/cloud")
+  await db.delete(schema.cloudToken).where(eq(schema.cloudToken.userId, alice))
+  await db.delete(schema.account).where(eq(schema.account.userId, alice))
+  if (sub)
+    await db.insert(schema.account).values({
+      userId: alice,
+      providerId: "keycloak",
+      accountId: sub,
+      updatedAt: new Date(),
+    })
+  const error = await runAction(
+    linkCloud,
+    { userId: alice, via: "web" },
+    { code: "code", verifier: "v".repeat(43) }
+  ).then(
+    () => null,
+    (e: unknown) => e
+  )
+  const rows = await db
+    .select()
+    .from(schema.cloudToken)
+    .where(eq(schema.cloudToken.userId, alice))
+  return { error, rows }
+}
+
+test.skipIf(!url)("the member's own Keycloak account is linked", async () => {
+  const { error, rows } = await linkAs("kc-a")
+  expect(error).toBeNull()
+  expect(rows.map((r) => r.sub)).toEqual(["kc-a"])
+})
+
+test.skipIf(!url)(
+  "another member's Keycloak account is refused and nothing is kept",
+  async () => {
+    const { RefusalError } = await import("@/lib/otel")
+    for (const sub of ["kc-b", null]) {
+      const { error, rows } = await linkAs(sub)
+      expect(rows).toEqual([])
+      expect(error).toBeInstanceOf(RefusalError)
+    }
+  }
+)
