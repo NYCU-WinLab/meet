@@ -17,15 +17,12 @@ export function CloudNote({
   if (!cloud || (!cloud.linked && !cloud.available)) return null
   if (!cloud.linked)
     return (
-      <p className="text-muted-foreground">
-        錄影不存進雲端，
-        <a
-          href={`/cloud/connect?next=${encodeURIComponent(next)}`}
-          className="text-foreground underline underline-offset-4"
-        >
-          連結雲端
-        </a>
-      </p>
+      <a
+        href={`/cloud/connect?next=${encodeURIComponent(next)}`}
+        className="self-start underline underline-offset-4"
+      >
+        把錄影存進雲端
+      </a>
     )
   const told = group ? `錄影分享到「${group}」頻道` : "錄影發到你的私訊"
   if (cloud.hours === null)
