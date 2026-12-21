@@ -69,5 +69,8 @@
   ],
   "trustedDependencies": [
     "unrs-resolver"
-  ]
+  ],
+  "patchedDependencies": {
+    "@better-auth/core@1.7.12": "patches/@better-auth%2Fcore@1.7.12.patch"
+  }
 }

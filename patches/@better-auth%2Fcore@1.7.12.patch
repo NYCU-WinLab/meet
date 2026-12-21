@@ -1,0 +1,31 @@
+diff --git a/dist/instrumentation/tracer.mjs b/dist/instrumentation/tracer.mjs
+index 179c066dab65158459f10b89c9c5bc665ef61b5e..746cd6295e49ba0d9df91353dfceeeee9d356ed1 100644
+--- a/dist/instrumentation/tracer.mjs
++++ b/dist/instrumentation/tracer.mjs
+@@ -7,20 +7,21 @@ const INSTRUMENTATION_VERSION = "1.7.12";
+ /**
+ * Better-auth uses `throw ctx.redirect(url)` for flow control (e.g. OAuth
+ * callbacks). These are APIErrors with 3xx status codes and should not be
+-* recorded as span errors.
++* recorded as span errors. Neither should a 4xx: refusing a missing or expired
++* token is the endpoint doing its job.
+ */
+-function isRedirectError(err) {
++function isExpectedError(err) {
+ 	if (err != null && typeof err === "object" && "name" in err && err.name === "APIError" && "statusCode" in err) {
+ 		const status = err.statusCode;
+-		return status >= 300 && status < 400;
++		return status >= 300 && status < 500;
+ 	}
+ 	return false;
+ }
+ function endSpanWithError(span, err) {
+ 	const { SpanStatusCode } = getOpenTelemetryAPI();
+-	if (isRedirectError(err)) {
++	if (isExpectedError(err)) {
+ 		span.setAttribute(ATTR_HTTP_RESPONSE_STATUS_CODE, err.statusCode);
+-		span.setStatus({ code: SpanStatusCode.OK });
++		if (err.statusCode < 400) span.setStatus({ code: SpanStatusCode.OK });
+ 	} else {
+ 		span.recordException(err);
+ 		span.setStatus({
