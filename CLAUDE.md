@@ -24,6 +24,12 @@ The lab's video meeting rooms at meet.winlab.tw: a Next.js app with its own Post
 - **Design** comes from ui.winlab.tw (`bunx shadcn@latest add @winlab/<item>`); its DESIGN.md is the rulebook and `bun run tokens:check` enforces the token part. The meeting UI is built from `@livekit/components-react` hooks and our own elements; the LiveKit prebuilt components and their stylesheet stay out.
 - **Observability**: actions run in a span (`action <name>`, with `via` web or mcp); send ids and counts, never member content.
 
+## Patched dependencies
+
+`patches/` holds `bun patch` files, applied by `bun install`.
+
+- `@better-auth/core`: a refused request (4xx) no longer marks its span as an error; 5xx and exceptions still do. When you upgrade better-auth, make the patch again for the new version. `lib/auth/spans.test.ts` fails without it.
+
 ## Verify
 
 `bun run typecheck && bun run lint && bun run format:check && bun run tokens:check && bun run actions:check && bun run build`. Build and run on the sandbox, not the MacBook. A real meeting needs two browsers on https://meet.winlab.tw: open a room in one, join from the other, and check video both ways and a screen share.
