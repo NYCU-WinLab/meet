@@ -3,6 +3,7 @@
 import { errorMessage, runAction } from "@/lib/actions/define"
 import { createRoomAction, endRoom } from "@/lib/actions/rooms"
 import { revokeGuestLink } from "@/lib/actions/guests"
+import { retryRecordingCopy } from "@/lib/actions/cloud"
 import { requireActor } from "@/lib/auth/session"
 
 // The writes a page makes, each one an action run as the signed-in member.
@@ -39,6 +40,16 @@ export async function revokeGuestLinkAction(id: string) {
   const actor = await requireActor("/guests")
   try {
     await runAction(revokeGuestLink, actor, { id })
+    return { ok: true as const }
+  } catch (error) {
+    return { ok: false as const, error: errorMessage(error) }
+  }
+}
+
+export async function retryCopyAction(id: string) {
+  const actor = await requireActor("/recordings")
+  try {
+    await runAction(retryRecordingCopy, actor, { id })
     return { ok: true as const }
   } catch (error) {
     return { ok: false as const, error: errorMessage(error) }

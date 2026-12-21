@@ -10,6 +10,7 @@ import { getRecording } from "@/lib/actions/recordings"
 import { requireActor } from "@/lib/auth/session"
 import { liveMarkdown } from "@/lib/live-markdown"
 
+import { RetryCopy } from "./retry-copy"
 import { TranscriptPlayer } from "./transcript-player"
 
 export const dynamic = "force-dynamic"
@@ -30,6 +31,13 @@ const kinds: [suffix: string, label: string][] = [
   [".txt", "逐字稿"],
   [".srt", "字幕"],
 ]
+
+const notKept: Record<string, string> = {
+  no_space: "雲端空間不夠，錄影留在實驗室的錄影資料夾",
+  too_large: "檔案超過雲端的單檔上限，錄影留在實驗室的錄影資料夾",
+  no_link: "還沒連結雲端，錄影留在實驗室的錄影資料夾",
+  unconfirmed: "認不出發起人，錄影留在實驗室的錄影資料夾",
+}
 
 function size(bytes: number) {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
@@ -86,6 +94,30 @@ export default async function RecordingPage({
             <span className="tabular-nums">{`${when.format(rec.startedAt)} 到 ${when.format(rec.endedAt)}`}</span>
           </FieldRow>
           <FieldRow label="歸檔">{rec.group || rec.opener}</FieldRow>
+          {rec.cloud && (
+            <FieldRow label="雲端">
+              {rec.cloud.state === "done" ? (
+                "已存進你的雲端"
+              ) : rec.cloud.state === "not_kept" ? (
+                <span className="flex flex-wrap items-center gap-4">
+                  <span className="text-muted-foreground">
+                    {notKept[rec.cloud.reason ?? ""] ?? "沒存進你的雲端"}
+                  </span>
+                  {rec.cloud.reason === "no_link" && (
+                    <a
+                      href={`/cloud/connect?next=${encodeURIComponent(`/recordings/${id}`)}`}
+                      className="underline underline-offset-4"
+                    >
+                      連結雲端
+                    </a>
+                  )}
+                  <RetryCopy id={rec.id} />
+                </span>
+              ) : (
+                <span className="text-muted-foreground">正在存進你的雲端</span>
+              )}
+            </FieldRow>
+          )}
           <FieldRow label="GitLab">
             {rec.gitlab ? (
               <a

@@ -44,6 +44,7 @@ export function Room({
   token,
   endsAt,
   host,
+  note,
   invite = false,
   guest = false,
   onLeave,
@@ -54,6 +55,8 @@ export function Room({
   endsAt: Date | null
   /** Whether this member opened the room and may moderate it. */
   host: boolean
+  /** Under the join button: where the opener's recording goes. */
+  note?: React.ReactNode
   /** Whether this person may make guest links: every member. */
   invite?: boolean
   /** A person without an account, in through a guest link. */
@@ -75,14 +78,16 @@ export function Room({
         choices={joined}
       />
     )
-  return <Lobby title={title} onJoin={setJoined} />
+  return <Lobby title={title} note={note} onJoin={setJoined} />
 }
 
 function Lobby({
   title,
+  note,
   onJoin,
 }: {
   title: string
+  note?: React.ReactNode
   onJoin: (choices: MediaChoices) => void
 }) {
   const {
@@ -169,6 +174,7 @@ function Lobby({
         >
           加入會議
         </Button>
+        {note && <div className="flex justify-center">{note}</div>}
       </div>
     </div>
   )

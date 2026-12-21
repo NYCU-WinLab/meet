@@ -24,7 +24,12 @@ function davPath(path: string) {
   return `${root()}/${parts.map(encodeURIComponent).join("/")}`
 }
 
-export type FolderFile = { name: string; bytes: number }
+export type FolderFile = {
+  name: string
+  bytes: number
+  /** When Nextcloud last stored it; null when it did not say. */
+  modified: Date | null
+}
 
 /** The files directly in a recording's folder, or [] when it is gone. */
 export async function folderFiles(folder: string): Promise<FolderFile[]> {
@@ -35,7 +40,7 @@ export async function folderFiles(folder: string): Promise<FolderFile[]> {
       depth: "1",
       "content-type": "application/xml",
     },
-    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>',
+    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>',
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
   })
@@ -49,7 +54,13 @@ export async function folderFiles(folder: string): Promise<FolderFile[]> {
     if (!href) continue
     const name = decodeURIComponent(href.split("/").filter(Boolean).pop()!)
     const bytes = Number(block.match(/<d:getcontentlength>(\d+)</)?.[1] ?? "0")
-    files.push({ name, bytes })
+    const stamp = block.match(/<d:getlastmodified>([^<]+)</)?.[1]
+    const modified = stamp ? new Date(stamp) : null
+    files.push({
+      name,
+      bytes,
+      modified: modified && !isNaN(modified.getTime()) ? modified : null,
+    })
   }
   return files
 }
@@ -69,10 +80,15 @@ export async function readText(path: string, max = 200_000) {
 
 /** One file as Nextcloud answers it, for streaming on to the browser; a
  * Range header is passed through so a video can seek. */
-export async function openFile(path: string, range?: string | null) {
+export async function openFile(
+  path: string,
+  range?: string | null,
+  signal?: AbortSignal
+) {
   const response = await fetch(davPath(path), {
     headers: { authorization: auth(), ...(range ? { range } : {}) },
     cache: "no-store",
+    signal,
   })
   if (response.status === 404) return null
   if (!response.ok && response.status !== 206)
