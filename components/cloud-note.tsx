@@ -18,31 +18,23 @@ export function CloudNote({
   if (!cloud.linked)
     return (
       <p className="text-muted-foreground">
-        錄影只留在實驗室的錄影資料夾。
+        錄影不存進雲端，
         <a
           href={`/cloud/connect?next=${encodeURIComponent(next)}`}
           className="text-foreground underline underline-offset-4"
         >
           連結雲端
         </a>
-        之後，錄影會存進你的雲端。
       </p>
     )
-  const told = group ? `分享到「${group}」頻道` : "發到你的私訊"
+  const told = group ? `錄影分享到「${group}」頻道` : "錄影發到你的私訊"
   if (cloud.hours === null)
-    return (
-      <p className="text-muted-foreground">錄影會存進你的雲端，並{told}。</p>
-    )
-  if (cloud.hours < 1)
-    return (
-      <p className="text-destructive">
-        你的雲端只剩約 {cloud.hours} 小時的空間。錄影放得下會存進雲端並{told}
-        ，放不下就留在實驗室的錄影資料夾，錄完會通知你。
-      </p>
-    )
+    return <p className="text-muted-foreground">{told}</p>
   return (
-    <p className="text-muted-foreground">
-      錄影會存進你的雲端（還能存約 {cloud.hours} 小時），並{told}。
+    <p
+      className={cloud.hours < 1 ? "text-destructive" : "text-muted-foreground"}
+    >
+      {told}，雲端剩約 {cloud.hours} 小時
     </p>
   )
 }
