@@ -262,6 +262,19 @@ async function sha256Of(path: string) {
 }
 
 /** One recording, as far as it goes now. Throws to be tried again later. */
+/** The portal closes an upload a moment after its last byte (it checks the
+ * file first), so right after sending it may still say open: ask again for
+ * up to a minute before calling it a failure. */
+async function finished(access: string, uploadId: string) {
+  for (let i = 0; ; i++) {
+    const state = await uploadState(access, uploadId)
+    if (state.state !== "open" || i >= FINISH_TRIES) return state
+    await new Promise((done) => setTimeout(done, FINISH_EVERY_MS))
+  }
+}
+const FINISH_TRIES = 30
+const FINISH_EVERY_MS = 2000
+
 async function copyOne(rec: Rec, copy: Copy, now: number) {
   const done = (values: Partial<Copy>) =>
     setCopy(rec.id, { ...values, error: null, nextAt: new Date(now) })
@@ -358,7 +371,7 @@ async function copyOne(rec: Rec, copy: Copy, now: number) {
             return response.body
           }
         )
-      state = await uploadState(access, uploadId!)
+      state = await finished(access, uploadId!)
     }
     if (state.state !== "done") throw new Error(`upload ${state.state}`)
     // Checked against Nextcloud's copy, read again, before anyone is told.
