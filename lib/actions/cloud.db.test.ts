@@ -22,7 +22,10 @@ let space = 10e9
 let shareStatus = 200
 let refresh: "ok" | "revoked" = "ok"
 let served = video
-const uploads = new Map<string, { size: number; bytes: Buffer }>()
+const uploads = new Map<
+  string,
+  { size: number; bytes: Buffer; closing?: boolean }
+>()
 
 let server: ReturnType<typeof Bun.serve>
 beforeAll(() => {
@@ -97,8 +100,12 @@ beforeAll(() => {
           case "get_file_upload": {
             const up = uploads.get(String(input.upload_id))
             if (!up) return Response.json({ state: "gone" })
-            if (up.bytes.length < up.size)
+            // Like the portal, it says open once more after the last byte
+            // while it checks the file.
+            if (up.bytes.length < up.size || !up.closing) {
+              if (up.bytes.length >= up.size) up.closing = true
               return Response.json({ state: "open", size: up.size })
+            }
             return Response.json({
               state: "done",
               file: {
